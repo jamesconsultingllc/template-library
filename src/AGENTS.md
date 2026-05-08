@@ -102,7 +102,7 @@ Support the two most recent .NET LTS/current versions:
 ```xml
 <PropertyGroup>
   <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
-  <LangVersion>latest</LangVersion>
+  <LangVersion>latestMajor</LangVersion>
   <Nullable>enable</Nullable>
   <ImplicitUsings>enable</ImplicitUsings>
   <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
