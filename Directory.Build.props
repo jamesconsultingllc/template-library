@@ -3,7 +3,8 @@
     <!-- Identity -->
     <Authors>Rudy James</Authors>
     <Company>James Consulting LLC</Company>
-    <Copyright>Copyright (c) 2019 - $([System.DateTime]::Now.ToString('yyyy')) James Consulting LLC. All Rights Reserved.</Copyright>
+    <!-- Static year range keeps builds deterministic (no DateTime.Now). Bump the end year manually at year-end. Repos can override by setting <Copyright> before importing. -->
+    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC. All Rights Reserved.</Copyright>
 
     <!-- Compiler defaults -->
     <LangVersion>latest</LangVersion>
