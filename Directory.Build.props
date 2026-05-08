@@ -3,8 +3,9 @@
     <!-- Identity -->
     <Authors Condition="'$(Authors)' == ''">Rudy James</Authors>
     <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
-    <!-- Static current-year range. Builds were previously non-deterministic because $([System.DateTime]::Now...)
-         varied with build time and timezone. Bump this annually (or override per-repo) instead. -->
+    <!-- Static current-year range. Avoid `$([System.DateTime]::Now...)` in MSBuild properties
+         to keep build outputs deterministic across timezones and years. Bump this annually
+         (or override via `<Copyright>` per-repo) instead. -->
     <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC</Copyright>
 
     <!-- Compiler defaults -->
