@@ -3,7 +3,7 @@
     <!-- Identity -->
     <Authors>Rudy James</Authors>
     <Company>James Consulting LLC</Company>
-    <!-- Static year range keeps builds deterministic (no DateTime.Now). Bump the end year manually at year-end. Repos can override by setting <Copyright> before importing. -->
+    <!-- Static year range keeps builds deterministic (no DateTime.Now). Bump the end year manually at year-end. Repos can override by setting <Copyright> in their .csproj or in Directory.Build.targets (both evaluated after this file). -->
     <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC. All Rights Reserved.</Copyright>
 
     <!-- Compiler defaults -->
