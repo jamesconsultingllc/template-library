@@ -3,10 +3,11 @@
     <!-- Identity -->
     <Authors Condition="'$(Authors)' == ''">Rudy James</Authors>
     <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
-    <!-- Static current-year range. Avoid `$([System.DateTime]::Now...)` in MSBuild properties
-         to keep build outputs deterministic across timezones and years. Bump this annually
-         (or override via `<Copyright>` per-repo) instead. -->
-    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC</Copyright>
+    <!-- End year is computed at build time so the notice always reflects the current year
+         without manual annual bumps. The resulting value can drift by one day across the
+         New Year boundary, which is acceptable for a copyright notice; override `<Copyright>`
+         per-repo if a fixed value is required. -->
+    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - $([System.DateTime]::Now.Year) James Consulting LLC. All Rights Reserved.</Copyright>
 
     <!-- Compiler defaults -->
     <!-- 'latestMajor' (vs 'latest') excludes preview language features so behaviour is stable
