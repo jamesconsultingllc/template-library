@@ -3,11 +3,15 @@
     <!-- Identity -->
     <Authors Condition="'$(Authors)' == ''">Rudy James</Authors>
     <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
-    <!-- End year is computed at build time so the notice always reflects the current year
-         without manual annual bumps. The resulting value can drift by one day across the
-         New Year boundary, which is acceptable for a copyright notice; override `<Copyright>`
+    <!-- Copyright year range. Computed at build time so the notice auto-rolls each January
+         without an annual chore commit. When start year == current year, only one year is
+         emitted (avoids degenerate ranges like "2026 - 2026"). Override `<Copyright>`
          per-repo if a fixed value is required. -->
-    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2026 - $([System.DateTime]::Now.Year) James Consulting LLC. All Rights Reserved.</Copyright>
+    <_CopyrightStartYear>2026</_CopyrightStartYear>
+    <_CopyrightCurrentYear>$([System.DateTime]::Now.Year)</_CopyrightCurrentYear>
+    <_CopyrightYears Condition="'$(_CopyrightStartYear)' == '$(_CopyrightCurrentYear)'">$(_CopyrightStartYear)</_CopyrightYears>
+    <_CopyrightYears Condition="'$(_CopyrightYears)' == ''">$(_CopyrightStartYear) - $(_CopyrightCurrentYear)</_CopyrightYears>
+    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) $(_CopyrightYears) James Consulting LLC. All Rights Reserved.</Copyright>
 
     <!-- Compiler defaults -->
     <!-- 'latestMajor' (vs 'latest') excludes preview language features so behaviour is stable
