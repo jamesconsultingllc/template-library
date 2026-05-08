@@ -5,7 +5,7 @@
     <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
     <!-- Static current-year range. Builds were previously non-deterministic because $([System.DateTime]::Now...)
          varied with build time and timezone. Bump this annually (or override per-repo) instead. -->
-    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC. All Rights Reserved.</Copyright>
+    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC</Copyright>
 
     <!-- Compiler defaults -->
     <!-- 'latestMajor' (vs 'latest') excludes preview language features so behaviour is stable
