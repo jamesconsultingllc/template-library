@@ -8,10 +8,12 @@
          emitted (avoids degenerate ranges like "2026 - 2026"). Override `<Copyright>`
          per-repo if a fixed value is required. -->
     <_CopyrightStartYear>2026</_CopyrightStartYear>
-    <_CopyrightCurrentYear>$([System.DateTime]::Now.Year)</_CopyrightCurrentYear>
+    <_CopyrightCurrentYear>$([System.DateTime]::UtcNow.Year)</_CopyrightCurrentYear>
     <_CopyrightYears Condition="'$(_CopyrightStartYear)' == '$(_CopyrightCurrentYear)'">$(_CopyrightStartYear)</_CopyrightYears>
     <_CopyrightYears Condition="'$(_CopyrightYears)' == ''">$(_CopyrightStartYear) - $(_CopyrightCurrentYear)</_CopyrightYears>
-    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) $(_CopyrightYears) James Consulting LLC. All Rights Reserved.</Copyright>
+    <!-- <Copyright> is composed from $(Company) in Directory.Build.targets, which is imported
+         AFTER the project file. Computing it here in props would capture the default
+         $(Company) value before any consumer override in their .csproj could take effect. -->
 
     <!-- Compiler defaults -->
     <!-- 'latestMajor' (vs 'latest') excludes preview language features so behaviour is stable
