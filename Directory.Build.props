@@ -3,11 +3,14 @@
     <!-- Identity -->
     <Authors Condition="'$(Authors)' == ''">Rudy James</Authors>
     <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
-    <!-- Dynamic end year via DateTime.Now. Repos can override by setting <Copyright> in their .csproj or in Directory.Build.targets (both evaluated after this file). -->
-    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - $([System.DateTime]::Now.ToString('yyyy')) James Consulting LLC. All Rights Reserved.</Copyright>
+    <!-- Static current-year range. Builds were previously non-deterministic because $([System.DateTime]::Now...)
+         varied with build time and timezone. Bump this annually (or override per-repo) instead. -->
+    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - 2026 James Consulting LLC. All Rights Reserved.</Copyright>
 
     <!-- Compiler defaults -->
-    <LangVersion>latest</LangVersion>
+    <!-- 'latestMajor' (vs 'latest') excludes preview language features so behaviour is stable
+         across SDK patch upgrades. Bump intentionally when adopting a new C# major. -->
+    <LangVersion>latestMajor</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -24,8 +27,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Auto-versioning from git height. Override per-repo with version.json. -->
-    <PackageReference Include="Nerdbank.GitVersioning" Version="3.9.50" PrivateAssets="all" />
+    <!-- Auto-versioning from git height. Conditional on a version.json existing so cloning
+         this template into a repo that hasn't yet committed one does not break restore. -->
+    <PackageReference Include="Nerdbank.GitVersioning" Version="3.9.50" PrivateAssets="all"
+                      Condition="Exists('$(MSBuildThisFileDirectory)version.json')" />
     <!-- SourceLink for debugging into NuGet packages from GitHub. -->
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="all" />
   </ItemGroup>

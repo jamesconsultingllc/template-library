@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
+  "version": "0.1",
+  "assemblyVersion": { "precision": "major" },
+  "publicReleaseRefSpec": [
+    "^refs/heads/master$",
+    "^refs/heads/main$"
+  ],
+  "cloudBuild": { "buildNumber": { "enabled": true } },
+  "commitMessageIncrementing": "Disabled",
+  "nugetPackageVersion": { "semVer1NumericIdentifierPadding": 0 },
+  "prerelease": { "tag": "preview", "appendCommitId": true }
+}
