@@ -1,0 +1,31 @@
+<Project>
+  <PropertyGroup>
+    <!-- Identity -->
+    <Authors>Rudy James</Authors>
+    <Company>James Consulting LLC</Company>
+    <Copyright>Copyright (c) 2019 - $([System.DateTime]::Now.ToString('yyyy')) James Consulting LLC. All Rights Reserved.</Copyright>
+
+    <!-- Compiler defaults -->
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+
+    <!-- Build determinism -->
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true' or '$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
+    <Deterministic>true</Deterministic>
+
+    <!-- Symbols / SourceLink -->
+    <DebugType>embedded</DebugType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Auto-versioning from git height. Override per-repo with version.json. -->
+    <PackageReference Include="Nerdbank.GitVersioning" Version="3.9.50" PrivateAssets="all" />
+    <!-- SourceLink for debugging into NuGet packages from GitHub. -->
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="all" />
+  </ItemGroup>
+</Project>
