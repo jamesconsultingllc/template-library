@@ -7,7 +7,7 @@
          without manual annual bumps. The resulting value can drift by one day across the
          New Year boundary, which is acceptable for a copyright notice; override `<Copyright>`
          per-repo if a fixed value is required. -->
-    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - $([System.DateTime]::Now.Year) James Consulting LLC. All Rights Reserved.</Copyright>
+    <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2026 - $([System.DateTime]::Now.Year) James Consulting LLC. All Rights Reserved.</Copyright>
 
     <!-- Compiler defaults -->
     <!-- 'latestMajor' (vs 'latest') excludes preview language features so behaviour is stable
