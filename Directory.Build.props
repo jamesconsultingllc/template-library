@@ -1,8 +1,8 @@
 <Project>
   <PropertyGroup>
     <!-- Identity -->
-    <Authors>Rudy James</Authors>
-    <Company>James Consulting LLC</Company>
+    <Authors Condition="'$(Authors)' == ''">Rudy James</Authors>
+    <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
     <!-- Dynamic end year via DateTime.Now. Repos can override by setting <Copyright> in their .csproj or in Directory.Build.targets (both evaluated after this file). -->
     <Copyright Condition="'$(Copyright)' == ''">Copyright (c) 2019 - $([System.DateTime]::Now.ToString('yyyy')) James Consulting LLC. All Rights Reserved.</Copyright>
 
