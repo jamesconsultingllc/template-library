@@ -10,9 +10,19 @@
          RepositoryOwner / RepositoryName are composed into RepositoryUrl below
          so a fork only needs to update one or two values. The composed URL is
          what SourceLink, GitHub Packages, and nuget.org all key off of for
-         "View source" / "Project site" links — keep it accurate. -->
+         "View source" / "Project site" links — keep it accurate.
+
+         RepositoryName defaults to the directory containing Directory.Build.props,
+         unwrapped one level if that directory is the conventional `src/` (so
+         `<repo>/src/Directory.Build.props` resolves to `<repo>`). This is
+         intentionally NOT $(MSBuildProjectName): in a multi-project repository
+         every project would otherwise compose a different RepositoryUrl, and
+         only one could match the real GitHub repo — SourceLink and nuget.org
+         would generate broken links for the others. -->
     <RepositoryOwner Condition="'$(RepositoryOwner)' == ''">jamesconsultingllc</RepositoryOwner>
-    <RepositoryName  Condition="'$(RepositoryName)'  == ''">$(MSBuildProjectName)</RepositoryName>
+    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == ''">$([System.IO.Path]::GetFileName($(MSBuildThisFileDirectory.TrimEnd('\','/'))))</_RepoRootFolder>
+    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == 'src' or '$(_RepoRootFolder)' == 'source'">$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName($(MSBuildThisFileDirectory.TrimEnd('\','/'))))))</_RepoRootFolder>
+    <RepositoryName  Condition="'$(RepositoryName)'  == ''">$(_RepoRootFolder)</RepositoryName>
     <RepositoryType  Condition="'$(RepositoryType)'  == ''">git</RepositoryType>
     <RepositoryUrl   Condition="'$(RepositoryUrl)'   == ''">https://github.com/$(RepositoryOwner)/$(RepositoryName)</RepositoryUrl>
     <PackageProjectUrl Condition="'$(PackageProjectUrl)' == ''">$(RepositoryUrl)</PackageProjectUrl>
