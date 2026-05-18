@@ -1,8 +1,38 @@
 <Project>
   <PropertyGroup>
     <!-- Identity -->
-    <Authors Condition="'$(Authors)' == ''">Rudy James</Authors>
+    <Authors Condition="'$(Authors)' == ''">James Consulting LLC</Authors>
     <Company Condition="'$(Company)' == ''">James Consulting LLC</Company>
+
+    <!-- Repository / package metadata. Override these in your downstream repo's
+         Directory.Build.props or top-level .csproj.
+
+         RepositoryOwner / RepositoryName are composed into RepositoryUrl below
+         so a fork only needs to update one or two values. The composed URL is
+         what SourceLink, GitHub Packages, and nuget.org all key off of for
+         "View source" / "Project site" links — keep it accurate.
+
+         RepositoryName defaults to the directory containing Directory.Build.props,
+         unwrapped one level if that directory is the conventional `src/` (so
+         `<repo>/src/Directory.Build.props` resolves to `<repo>`). This is
+         intentionally NOT $(MSBuildProjectName): in a multi-project repository
+         every project would otherwise compose a different RepositoryUrl, and
+         only one could match the real GitHub repo — SourceLink and nuget.org
+         would generate broken links for the others. -->
+    <RepositoryOwner Condition="'$(RepositoryOwner)' == ''">jamesconsultingllc</RepositoryOwner>
+    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == ''">$([System.IO.Path]::GetFileName($(MSBuildThisFileDirectory.TrimEnd('\','/'))))</_RepoRootFolder>
+    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == 'src' or '$(_RepoRootFolder)' == 'source'">$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName($(MSBuildThisFileDirectory.TrimEnd('\','/'))))))</_RepoRootFolder>
+    <RepositoryName  Condition="'$(RepositoryName)'  == ''">$(_RepoRootFolder)</RepositoryName>
+    <RepositoryType  Condition="'$(RepositoryType)'  == ''">git</RepositoryType>
+    <RepositoryUrl   Condition="'$(RepositoryUrl)'   == ''">https://github.com/$(RepositoryOwner)/$(RepositoryName)</RepositoryUrl>
+    <PackageProjectUrl Condition="'$(PackageProjectUrl)' == ''">$(RepositoryUrl)</PackageProjectUrl>
+
+    <!-- SPDX expression. Override per repo if you ship under a different license
+         (e.g. Apache-2.0). Avoid <PackageLicenseFile> — SPDX expressions are
+         the preferred form on nuget.org and don't require packing a license
+         file alongside every nupkg. -->
+    <PackageLicenseExpression Condition="'$(PackageLicenseExpression)' == ''">MIT</PackageLicenseExpression>
+
     <!-- Copyright year range. Computed at build time so the notice auto-rolls each January
          without an annual chore commit. When start year == current year, only one year is
          emitted (avoids degenerate ranges like "2026 - 2026"). Override `<Copyright>`
