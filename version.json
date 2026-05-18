@@ -1,13 +1,22 @@
 {
-  "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/main/src/NerdBank.GitVersioning/version.schema.json",
-  "version": "0.1",
-  "assemblyVersion": { "precision": "major" },
+  "$schema": "https://raw.githubusercontent.com/dotnet/Nerdbank.GitVersioning/master/src/Nerdbank.GitVersioning/version.schema.json",
+  "version": "0.1.0-alpha.{height}",
+  "assemblyVersion": {
+    "precision": "major"
+  },
   "publicReleaseRefSpec": [
     "^refs/heads/master$",
-    "^refs/heads/main$"
+    "^refs/heads/main$",
+    "^refs/heads/release/.*$",
+    "^refs/heads/hotfix/.*$",
+    "^refs/tags/v\\d+\\.\\d+\\.\\d+$"
   ],
-  "cloudBuild": { "buildNumber": { "enabled": true } },
-  "commitMessageIncrementing": "Disabled",
-  "nugetPackageVersion": { "semVer1NumericIdentifierPadding": 0 },
-  "prerelease": { "tag": "preview", "appendCommitId": true }
+  "cloudBuild": {
+    "buildNumber": {
+      "enabled": true
+    }
+  },
+  "nugetPackageVersion": {
+    "semVer": 2
+  }
 }
