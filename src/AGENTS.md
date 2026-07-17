@@ -23,7 +23,7 @@ The consuming application owns all configuration. The library provides the build
 
 ## Testing Methodology Override
 
-> **Overrides the shared "BDD/TDD First" rule** for libraries.
+> **Overrides the ["BDD/TDD First" rule](../AGENTS.md#development-methodology-bddtdd-first)** for libraries.
 >
 > **TDD is required. BDD (Gherkin / `.feature` files) is OPTIONAL for libraries.**
 
