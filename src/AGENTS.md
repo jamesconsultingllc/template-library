@@ -43,7 +43,7 @@ just as clearly as a Gherkin scenario, with less ceremony.
 - Single-method APIs with obvious inputs/outputs
 - Internal infrastructure libraries with no external stakeholder
 
-If skipped, drop the `Reqnroll` package reference and `.feature` files from the project structure below.
+If skipped, drop both the `Reqnroll` and `Reqnroll.xUnit` package references and the `.feature` files from the project structure below.
 
 ---
 
