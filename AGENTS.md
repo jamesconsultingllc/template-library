@@ -318,6 +318,7 @@ edits and untracked files stay in place even if inspection is interrupted.
 - CI packs every packable project in the solution. Set
   `<IsPackable>false</IsPackable>` on test, benchmark and sample projects.
 - Pin every action to a commit SHA, with the version in a comment.
+- Self-hosted runners must be version 2.327.1 or newer for the Node.js 24 actions.
 - The Linux PR job checks changed-line coverage independently of Sonar. The
   self-hosted Linux runner needs Python 3.10+ with `venv` and pip; the job
   installs `diff-cover` in a temporary environment rather than globally.
@@ -338,7 +339,7 @@ edits and untracked files stay in place even if inspection is interrupted.
 
 **One-time setup per repository** (can't be done from code):
 
-After creating a repository from this template, run `bash scripts/setup-gitflow.sh` once from its clone (requires Git, authenticated GitHub CLI and repository administration permission). It creates and pushes `develop` from `main` if missing, makes `develop` the default branch, and creates or updates `gitflow-main` and `gitflow-develop` rulesets requiring PRs and the four CI checks while blocking force pushes and deletion. Re-running is safe; it leaves existing branches unchanged. Owner and repository are inferred from `origin`, or supplied as `bash scripts/setup-gitflow.sh OWNER REPO`; the arguments must identify that remote.
+After creating a repository from this template, run `bash scripts/setup-gitflow.sh` once from its clone (requires Git, authenticated GitHub CLI and repository administration permission). It creates and pushes `develop` from `main` if missing, makes `develop` the default branch, and creates or updates `gitflow-main` and `gitflow-develop` rulesets requiring PRs and the four CI checks while blocking force pushes and deletion. Re-running is safe; it leaves existing branches unchanged. Owner and repository are inferred from `origin`, or supplied as `bash scripts/setup-gitflow.sh OWNER REPO`; the arguments must identify that remote. In both modes, the GitHub CLI host is taken from `origin`, including enterprise hosts.
 
 | Item | Where |
 |------|-------|

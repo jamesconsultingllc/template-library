@@ -5,6 +5,7 @@ fixture="$(mktemp -d)"
 trap 'rm -rf -- "$fixture"' EXIT
 export fixture
 export remote_url='git@github.com:example/template.git'
+export expected_host=github.com
 export develop_exists=false
 export local_develop_exists=false
 export main_exists=true
@@ -24,6 +25,10 @@ git() {
   esac
 }
 gh() {
+  [[ "${GH_HOST:-}" == "$expected_host" ]] || {
+    echo "GitHub CLI must use origin's host." >&2
+    return 1
+  }
   printf '%s\n' "$*" >> "$fixture/gh.log"
   if [[ "${mock_failure:-}" == "$1" ]]; then return 1; fi
   if [[ "$1" == repo && "$2" == edit ]]; then return 0; fi
@@ -88,6 +93,13 @@ export remote_url='https://github.com/example/template.git'
 bash "$setup"
 export remote_url='ssh://git@github.com/example/template.git'
 bash "$setup"
+
+export remote_url='https://github.example.com/example/template.git'
+export expected_host=github.example.com
+export GH_HOST=github.com
+bash "$setup" example template
+export remote_url='git@github.com:example/template.git'
+export expected_host=github.com
 
 export develop_exists=false
 export local_develop_exists=true

@@ -6,28 +6,27 @@ if [[ $# != 0 && $# != 2 ]]; then
   exit 1
 fi
 
+remote="$(git remote get-url origin)"
+if [[ "$remote" =~ ^https?://([^/]+)/([^/]+)/([^/]+)/?$ ]]; then
+  export GH_HOST="${BASH_REMATCH[1]}"
+  owner="${BASH_REMATCH[2]}"
+  repo="${BASH_REMATCH[3]}"
+elif [[ "$remote" =~ ^ssh://([^@/]+@)?([^/:]+)(:[0-9]+)?/([^/]+)/([^/]+)/?$ ]]; then
+  export GH_HOST="${BASH_REMATCH[2]}"
+  owner="${BASH_REMATCH[4]}"
+  repo="${BASH_REMATCH[5]}"
+elif [[ "$remote" =~ ^([^@]+@)?([^:]+):([^/]+)/([^/]+)$ ]]; then
+  export GH_HOST="${BASH_REMATCH[2]}"
+  owner="${BASH_REMATCH[3]}"
+  repo="${BASH_REMATCH[4]}"
+else
+  echo "Origin must be a GitHub HTTPS or SSH remote." >&2
+  exit 1
+fi
+repo="${repo%.git}"
 if [[ $# == 2 ]]; then
   owner="$1"
   repo="$2"
-else
-  remote="$(git remote get-url origin)"
-  if [[ "$remote" =~ ^https?://([^/]+)/([^/]+)/([^/]+)/?$ ]]; then
-    export GH_HOST="${BASH_REMATCH[1]}"
-    owner="${BASH_REMATCH[2]}"
-    repo="${BASH_REMATCH[3]}"
-  elif [[ "$remote" =~ ^ssh://([^@/]+@)?([^/:]+)(:[0-9]+)?/([^/]+)/([^/]+)/?$ ]]; then
-    export GH_HOST="${BASH_REMATCH[2]}"
-    owner="${BASH_REMATCH[4]}"
-    repo="${BASH_REMATCH[5]}"
-  elif [[ "$remote" =~ ^([^@]+@)?([^:]+):([^/]+)/([^/]+)$ ]]; then
-    export GH_HOST="${BASH_REMATCH[2]}"
-    owner="${BASH_REMATCH[3]}"
-    repo="${BASH_REMATCH[4]}"
-  else
-    echo "Cannot infer owner/repository from origin; supply OWNER REPO." >&2
-    exit 1
-  fi
-  repo="${repo%.git}"
 fi
 if [[ ! "$owner" =~ ^[A-Za-z0-9_.-]+$ || ! "$repo" =~ ^[A-Za-z0-9_.-]+$ ]]; then
   echo "Invalid owner or repository name." >&2
