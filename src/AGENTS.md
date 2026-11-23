@@ -47,7 +47,9 @@ If skipped, drop both the `Reqnroll` and `Reqnroll.xUnit` package references and
 
 ---
 
-## Required Packages
+## Packages
+
+Optional packages are explicitly marked as _(Optional)_ in the tables below.
 
 ### Core
 
