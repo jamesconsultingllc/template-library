@@ -227,35 +227,58 @@ Write-Host "pre-commit: inspecting $($stagedFiles.Count) staged .cs file(s)..." 
 # the working tree. If a developer has unstaged edits in a staged file, a
 # working-tree inspection would either fail the commit on code that is not
 # being committed, or — worse — pass after an unstaged fix while committing
-# the still-broken staged version. Stash unstaged changes (and untracked
-# files) with --keep-index so the working tree matches the index for the
-# duration of the inspection, then restore afterward in `finally`.
+# the still-broken staged version.
 #
-# Detect a no-op stash by comparing refs/stash before and after: an actual
-# stash entry advances that ref, while "nothing to stash" leaves it (or its
-# absence) untouched. Without this we would `stash pop` someone else's
-# previously-stashed work and corrupt their tree.
-$preStashSha = (& git rev-parse --verify --quiet refs/stash 2>$null)
-& git stash push --keep-index --include-untracked --quiet -m 'precommit-inspect: working-tree snapshot' 2>$null | Out-Null
-# Capture the exit code before the next git call overwrites $LASTEXITCODE.
-$stashExit = $LASTEXITCODE
-$postStashSha = (& git rev-parse --verify --quiet refs/stash 2>$null)
-$stashed = ($postStashSha -and ($postStashSha -ne $preStashSha))
-if ($stashExit -ne 0) {
-    # A failed stash (for example on a branch with no commits yet) means the
-    # working tree may not match the index, so inspecting it could judge code
-    # that isn't being committed. Put back anything the failed stash did take,
-    # then skip: the hook is best-effort and CI still inspects the PR.
-    if ($stashed) {
-        & git stash pop --quiet 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "pre-commit: 'git stash pop' failed — your unstaged changes are still in the stash."
-            Write-Warning "  Recover with: git stash list ; git stash pop"
-        }
+# So save unstaged changes to tracked files as a binary patch, make the
+# working tree match the index for the inspection, then re-apply the patch.
+# This replaces `git stash --keep-index`, whose pop can conflict on a line
+# that is both staged and edited again, leaving conflict markers and an
+# unmerged index. The index is never touched, and if the patch can't be
+# re-applied the commit is aborted with the patch file kept for recovery.
+# Untracked files are left in place.
+
+# Helper invoked before every `exit` below and from the `finally` block.
+# Re-applies the saved unstaged changes. Idempotent. If the patch doesn't
+# apply cleanly, the commit is aborted and the patch file is kept, so no work
+# is lost.
+function Restore-WorkingTree {
+    if (-not $script:stashed) { return }
+    $script:stashed = $false
+    & git apply --binary --whitespace=nowarn -- $script:patchPath 2>$null | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host ""
+        Write-Host "pre-commit: could not re-apply your unstaged changes; the commit is aborted." -ForegroundColor Red
+        Write-Host "  They are saved in: $($script:patchPath)" -ForegroundColor Yellow
+        Write-Host "  Restore them with: git apply --binary `"$($script:patchPath)`"" -ForegroundColor Yellow
+        exit 1
     }
-    Write-Warning "pre-commit: 'git stash push' failed (exit $stashExit); skipping inspection."
+    Remove-Item $script:patchPath -Force -ErrorAction SilentlyContinue
+}
+
+$script:patchPath = $null
+$script:stashed = $false
+$patchPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-inspect-$([Guid]::NewGuid()).patch"
+& git diff --binary --no-color --no-ext-diff "--output=$patchPath" 2>$null | Out-Null
+if ($LASTEXITCODE -ne 0) {
+    Remove-Item $patchPath -Force -ErrorAction SilentlyContinue
+    Write-Warning "pre-commit: could not save unstaged changes (git diff exit $LASTEXITCODE); skipping inspection."
     Write-Warning "  Bypass in an emergency with: git commit --no-verify"
     exit 0
+}
+if ((Test-Path $patchPath) -and (Get-Item $patchPath).Length -gt 0) {
+    $script:patchPath = $patchPath
+    & git checkout --quiet -- . 2>$null | Out-Null
+    $checkoutExit = $LASTEXITCODE
+    $script:stashed = $true
+    if ($checkoutExit -ne 0) {
+        # Put back whatever was reset, then skip: inspecting a half-reset
+        # tree could judge code that isn't being committed.
+        Restore-WorkingTree
+        Write-Warning "pre-commit: could not reset the working tree to the index (exit $checkoutExit); skipping inspection."
+        exit 0
+    }
+} else {
+    Remove-Item $patchPath -Force -ErrorAction SilentlyContinue
 }
 
 $reportPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-inspect-$([Guid]::NewGuid()).sarif"
@@ -264,25 +287,10 @@ $reportPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-inspect-$([Guid]::
 # the function's $script:reportPath would be $null and the temp file would leak.
 $script:reportPath = $reportPath
 
-# Helper invoked before every `exit` below — PowerShell `exit` skips `finally`,
-# so we explicitly run cleanup before each terminal path. Restores unstaged
-# edits + untracked files that we stashed above so the developer's working
-# tree survives the inspection (success or failure) intact.
-function Restore-WorkingTree {
-    if ($script:stashed) {
-        & git stash pop --quiet 2>$null | Out-Null
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "pre-commit: 'git stash pop' failed — your unstaged changes are still in the stash."
-            Write-Warning "  Recover with: git stash list ; git stash pop"
-        }
-        $script:stashed = $false
-    }
-}
-$script:stashed = $stashed
 
-# Everything from here on runs with the developer's unstaged work stashed.
+# Everything from here on runs with the developer's unstaged work set aside.
 # The explicit Restore-WorkingTree / Remove-Report calls before each `exit`
-# handle the expected paths; this try/finally also restores the stash when a
+# handle the expected paths; this try/finally also re-applies it when a
 # terminating error or an interrupted inspection (Ctrl+C) ends the script
 # early. Restore-WorkingTree is idempotent, so running it twice is safe.
 try {
@@ -349,8 +357,8 @@ Write-Host "pre-commit: inspection finished in $([int]$sw.Elapsed.TotalSeconds)s
 # Helper so the temp SARIF file is removed on every exit path — success,
 # parse error, jb failure, or missing report. PowerShell `exit` skips
 # enclosing `finally` blocks, so we explicitly cleanup before each `exit`.
-# Also restores any working-tree stash we created earlier, since every
-# `Remove-Report` site is downstream of the stash point.
+# Also re-applies any unstaged changes saved earlier, since every
+# `Remove-Report` site is downstream of that point.
 function Remove-Report {
     if ($script:reportPath -and (Test-Path $script:reportPath)) {
         Remove-Item $script:reportPath -Force -ErrorAction SilentlyContinue

@@ -2,7 +2,10 @@
 version: 2
 updates:
   - package-ecosystem: nuget
-    directory: /
+    # Every directory, so solutions and projects under src/ and tests/ are
+    # found as well as the root tool manifest (.config/dotnet-tools.json).
+    directories:
+      - "**/*"
     schedule:
       interval: weekly
     open-pull-requests-limit: 5

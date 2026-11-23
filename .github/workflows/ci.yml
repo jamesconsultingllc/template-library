@@ -28,10 +28,11 @@ on:
     branches: [develop, main, master]
   workflow_dispatch:
 
-# Cancel stale runs on branch pushes; never cancel a tag publish mid-flight.
+# Cancel stale runs on branch pushes; never cancel a publish mid-flight (tags
+# and release branches), which could leave some packages pushed and others not.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') && !startsWith(github.ref, 'refs/heads/release/') }}
 
 permissions:
   contents: read
@@ -193,7 +194,7 @@ jobs:
         # publish-rc / publish-stable below produce the real signed packages.
         run: |
           dotnet tool restore
-          base="$(dotnet nbgv get-version -v NuGetPackageVersion)"
+          base="$(dotnet nbgv get-version -v NuGetPackageVersion | tr -d '\r')"
           if [ -z "$base" ]; then
             echo "::error::nbgv returned empty NuGetPackageVersion"
             exit 1
@@ -223,7 +224,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: test-results-${{ matrix.os }}-${{ github.run_number }}
+          name: test-results-${{ matrix.name }}-${{ github.run_number }}
           path: '**/TestResults/**/*.trx'
           if-no-files-found: ignore
           retention-days: 7
@@ -271,7 +272,8 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          VERSION=$(dotnet nbgv get-version -v NuGetPackageVersion)
+          # tr strips the CR that dotnet prints on Windows runners.
+          VERSION=$(dotnet nbgv get-version -v NuGetPackageVersion | tr -d '\r')
           if [ -z "$VERSION" ]; then
             echo "::error::nbgv returned empty NuGetPackageVersion"
             exit 1
@@ -413,7 +415,8 @@ jobs:
 
           # On a tagged commit reachable from $STABLE_BRANCH (a public release
           # ref), nbgv must produce exactly the tag version.
-          NBGV_VERSION=$(dotnet nbgv get-version -v NuGetPackageVersion)
+          # tr strips the CR that dotnet prints on Windows runners.
+          NBGV_VERSION=$(dotnet nbgv get-version -v NuGetPackageVersion | tr -d '\r')
           if [ "$NBGV_VERSION" != "$TAG_VERSION" ]; then
             echo "::error::Tag v$TAG_VERSION does not match nbgv-computed version '$NBGV_VERSION'. Bump version.json on $STABLE_BRANCH to '$TAG_VERSION' before tagging."
             exit 1

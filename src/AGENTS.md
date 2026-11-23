@@ -103,6 +103,18 @@ store.Received(1).Save("doc-1", Arg.Any<ReadOnlyMemory<byte>>());
 Test, benchmark and sample projects set `<IsPackable>false</IsPackable>`, since
 CI packs every packable project in the solution.
 
+xUnit v3 test projects are executables. Each test project sets:
+
+```xml
+<PropertyGroup>
+  <OutputType>Exe</OutputType>
+  <IsPackable>false</IsPackable>
+</PropertyGroup>
+```
+
+Moving an xUnit v2 project to v3 needs this change as well as the package
+references.
+
 ### Code Quality
 
 | Package | Purpose |

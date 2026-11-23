@@ -51,8 +51,15 @@ EOF_LIST
 done
 
 if [ "$optional" = true ]; then
-  echo "::notice::No .sln or .slnx found under src/ or the repository root; skipping." >&2
-  exit 0
+  # Skip only while the repository has no projects at all (the template
+  # itself). Projects without a findable solution must fail, or build, test
+  # and inspection would pass without checking any code.
+  if [ -z "$(find . -path ./.git -prune -o -type f \( -name '*.csproj' -o -name '*.fsproj' -o -name '*.vbproj' \) -print 2>/dev/null | head -n 1)" ]; then
+    echo "::notice::No .sln or .slnx and no projects in this repository; skipping." >&2
+    exit 0
+  fi
+  echo "::error::Projects exist but no .sln or .slnx was found under src/ or the repository root. Add one or set the SOLUTION repository variable." >&2
+  exit 1
 fi
 echo "::error::No .sln or .slnx found under src/ or the repository root." >&2
 exit 1
