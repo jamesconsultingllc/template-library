@@ -332,6 +332,10 @@ $jbArgs = @(
     '--format=Sarif',
     "--include=$includeMask",
     '--no-build',
+    # Report absolute paths: by default InspectCode reports paths relative to
+    # the solution, which don't match the repo-relative staged files when the
+    # solution lives under src/. Normalize-SarifUri strips the repo root.
+    '--absolute-paths',
     '--verbosity=WARN'
 )
 

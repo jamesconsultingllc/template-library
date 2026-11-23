@@ -36,10 +36,10 @@ env:
 jobs:
   inspect:
     name: JetBrains InspectCode
-    # Self-hosted Linux when SELF_HOSTED_RUNNERS is 'true' and the PR comes
-    # from this repository; fork PRs always run on GitHub-hosted runners.
+    # Self-hosted Linux for PRs from this repository unless SELF_HOSTED_RUNNERS
+    # is 'false'; fork PRs always run on GitHub-hosted runners.
     runs-on: ${{ fromJSON(
-      vars.SELF_HOSTED_RUNNERS == 'true'
+      vars.SELF_HOSTED_RUNNERS != 'false'
       && github.event.pull_request.head.repo.full_name == github.repository
       && '["self-hosted","Linux","X64"]'
       || '"ubuntu-latest"') }}
@@ -80,8 +80,14 @@ jobs:
           head="${{ github.event.pull_request.head.sha }}"
           # NUL-delimit so paths containing whitespace, quotes, or other shell
           # metacharacters survive intact (basenames in particular).
-          mapfile -d '' files < <(git diff --name-only --diff-filter=ACMR -z "$base...$head" |
-                                  awk -v RS='\0' -v ORS='\0' '/\.cs$/')
+          # Run the pipeline in the foreground into a temp file: inside a
+          # process substitution a failing git diff (for example a missing
+          # commit) would leave an empty list and the gate would pass unchecked.
+          changed_list="$(mktemp)"
+          git diff --name-only --diff-filter=ACMR -z "$base...$head" |
+            awk -v RS='\0' -v ORS='\0' '/\.cs$/' > "$changed_list"
+          mapfile -d '' files < "$changed_list"
+          rm -f "$changed_list"
           # Reject CR/LF or InspectCode --include metacharacters in any
           # changed filename before we write to GITHUB_OUTPUT. Git permits
           # newlines, ';', '*', '?', '[' and ']' in paths. CR/LF would let a
@@ -177,6 +183,7 @@ jobs:
             --format=Sarif \
             --include="$INCLUDE_MASK" \
             --no-build \
+            --absolute-paths \
             --verbosity=WARN
 
       - name: Report issues
@@ -197,14 +204,14 @@ jobs:
           if (-not (Test-Path inspectcode.sarif)) {
               Write-Host "::error::InspectCode produced no SARIF report at inspectcode.sarif."
               Write-Host "::error::Rerun locally to investigate:"
-              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --verbosity=WARN"
+              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --absolute-paths --verbosity=WARN"
               exit 1
           }
           $sarifInfo = Get-Item inspectcode.sarif
           if ($sarifInfo.Length -eq 0) {
               Write-Host "::error::InspectCode produced an empty SARIF report at inspectcode.sarif (0 bytes)."
               Write-Host "::error::Rerun locally to investigate:"
-              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --verbosity=WARN"
+              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --absolute-paths --verbosity=WARN"
               exit 1
           }
 
@@ -231,7 +238,7 @@ jobs:
           } catch {
               Write-Host "::error::Failed to parse inspectcode.sarif as JSON: $($_.Exception.Message)"
               Write-Host "::error::Rerun locally to investigate:"
-              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --verbosity=WARN"
+              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --absolute-paths --verbosity=WARN"
               exit 1
           }
 

@@ -11,9 +11,9 @@ name: CI
 #                                                            (tag must equal nbgv's version AND the commit
 #                                                             must be reachable from $STABLE_BRANCH)
 #
-# Runners: build-test uses self-hosted machines when the SELF_HOSTED_RUNNERS
-# repository variable is 'true' (same-repository code only), GitHub-hosted
-# otherwise. Publishing always runs on clean GitHub-hosted runners so signed
+# Runners: build-test and inspection use self-hosted machines for
+# same-repository code unless the SELF_HOSTED_RUNNERS repository variable is
+# 'false'; fork PRs always use GitHub-hosted runners. Publishing always runs on clean GitHub-hosted runners so signed
 # releases never come from a long-lived machine.
 #
 # The solution is found by scripts/find-solution.sh (single *.sln/*.slnx under
@@ -56,13 +56,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Self-hosted runners when the SELF_HOSTED_RUNNERS repository variable
-        # is 'true' and the code comes from this repository (never fork PRs,
-        # which must not run on our machines). Otherwise GitHub-hosted.
+        # Self-hosted runners by default for code from this repository (never
+        # fork PRs, which must not run on our machines). Set the
+        # SELF_HOSTED_RUNNERS repository variable to 'false' to use
+        # GitHub-hosted runners instead.
         # The labels are subsets of the org's runners (Linux on OrbStack, Intel
         # Mac, Windows build box), the same machines the Anonymize engine uses.
         include: ${{ fromJSON(
-          vars.SELF_HOSTED_RUNNERS == 'true'
+          vars.SELF_HOSTED_RUNNERS != 'false'
           && (github.event_name != 'pull_request'
             || github.event.pull_request.head.repo.full_name == github.repository)
           && '[{"name":"linux","primary":true,"os":["self-hosted","Linux","X64"]},{"name":"macos","primary":false,"os":["self-hosted","macOS"]},{"name":"windows","primary":false,"os":["self-hosted","Windows","X64"]}]'
