@@ -1,0 +1,364 @@
+name: Code Inspection
+
+on:
+  pull_request:
+    branches:
+      - main
+      - master
+      - develop
+    paths:
+      - '**/*.cs'
+      - '**/*.sln'
+      - '**/*.slnx'
+      - '**/*.csproj'
+      - '**/Directory.Build.props'
+      - '**/Directory.Build.targets'
+      - 'scripts/find-solution.sh'
+      - '.editorconfig'
+      - '.config/dotnet-tools.json'
+      - '.github/workflows/code-inspection.yml'
+      - 'scripts/precommit-inspect.ps1'
+      - 'scripts/tests/precommit-snapshot.ps1'
+
+permissions:
+  contents: read
+  pull-requests: read
+  # actions/upload-artifact@v4 uploads via the Actions runtime artifact
+  # service and does NOT require `actions: write` on the GITHUB_TOKEN.
+  # Keep this workflow's GITHUB_TOKEN read-only so PR code cannot perform
+  # write-scoped Actions API operations via the workflow.
+
+env:
+  # Found by scripts/find-solution.sh unless the SOLUTION repository variable is set.
+  SOLUTION: ${{ vars.SOLUTION }}
+  # No rules currently excluded. Add rule IDs (comma-separated) here if a regression window requires it.
+  IGNORED_RULES: ''
+
+jobs:
+  inspect:
+    name: JetBrains InspectCode
+    # Self-hosted Linux for PRs from this repository unless SELF_HOSTED_RUNNERS
+    # is 'false'; fork PRs always run on GitHub-hosted runners.
+    runs-on: ${{ fromJSON(
+      vars.SELF_HOSTED_RUNNERS != 'false'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && '["self-hosted","Linux","X64"]'
+      || '"ubuntu-latest"') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Use writable tool caches on self-hosted runners
+        # setup-dotnet otherwise installs into /usr/share/dotnet or
+        # C:\Program Files\dotnet, which the runner account can't write.
+        # The caches persist between jobs, so .NET downloads once per machine.
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            base="$(cygpath -u "$LOCALAPPDATA")/jamesconsulting-ci"
+          else
+            base="$HOME/.local/share/jamesconsulting-ci"
+          fi
+          mkdir -p "$base/dotnet" "$base/toolcache"
+          dotnet_dir="$base/dotnet"
+          tool_dir="$base/toolcache"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            dotnet_dir="$(cygpath -w "$dotnet_dir")"
+            tool_dir="$(cygpath -w "$tool_dir")"
+          fi
+          echo "DOTNET_INSTALL_DIR=$dotnet_dir" >> "$GITHUB_ENV"
+          echo "AGENT_TOOLSDIRECTORY=$tool_dir" >> "$GITHUB_ENV"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Locate solution
+        shell: bash
+        run: |
+          sol="$(bash scripts/find-solution.sh --optional)"
+          echo "SOLUTION=$sol" >> "$GITHUB_ENV"
+
+      - name: Ensure PowerShell is available for inspection
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v pwsh >/dev/null; then
+            tools="$(mktemp -d "$RUNNER_TEMP/inspection-pwsh.XXXXXXXX")"
+            dotnet tool install PowerShell --version 7.6.10 --tool-path "$tools"
+            "$tools/pwsh" -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+            echo "$tools" >> "$GITHUB_PATH"
+          fi
+
+      - name: Verify pre-commit inspection preserves local edits
+        shell: pwsh
+        run: ./scripts/tests/precommit-snapshot.ps1
+
+      # Determine changed .cs files FIRST so we can short-circuit the
+      # rest of the job when a PR only touches non-.cs paths
+      # (e.g. .editorconfig, the workflow itself, tool manifest). Restore
+      # + tool restore + InspectCode are all gated on count != '0' below.
+      - name: Determine changed .cs files
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Three-dot range (base...head) limits the diff to files actually
+          # changed on the PR branch relative to the merge-base, ignoring
+          # files that only moved on the base branch since the PR diverged.
+          # A two-dot range would surface unrelated base-branch churn and
+          # could fail the gate on files this PR never touched.
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          # NUL-delimit so paths containing whitespace, quotes, or other shell
+          # metacharacters survive intact (basenames in particular).
+          # Run the pipeline in the foreground into a temp file: inside a
+          # process substitution a failing git diff (for example a missing
+          # commit) would leave an empty list and the gate would pass unchecked.
+          changed_list="$(mktemp)"
+          git diff --name-only --diff-filter=ACMR -z "$base...$head" |
+            awk -v RS='\0' -v ORS='\0' '/\.cs$/' > "$changed_list"
+          mapfile -d '' files < "$changed_list"
+          rm -f "$changed_list"
+          # Reject CR/LF or InspectCode --include metacharacters in any
+          # changed filename before we write to GITHUB_OUTPUT. Git permits
+          # newlines, ';', '*', '?', '[' and ']' in paths. CR/LF would let a
+          # crafted filename inject extra output records (e.g. override
+          # `count` or `mask`) and bypass the gate. ';' is the InspectCode
+          # --include separator, so a basename containing ';' would silently
+          # split into multiple bogus masks and the real file would never be
+          # inspected. '*', '?', '[' and ']' are InspectCode wildcard
+          # metacharacters: a basename containing them would be interpreted
+          # as a pattern rather than a literal, so InspectCode could end up
+          # inspecting a *different* file that matches the pattern and skip
+          # the staged one — also a quiet bypass of CI. Fail closed instead
+          # of trying to be clever — nobody legitimately checks in a .cs
+          # file whose name contains any of these.
+          for f in "${files[@]}"; do
+            case "$f" in
+              *$'\n'*|*$'\r'*)
+                echo "::error::Refusing to inspect: changed filename contains CR/LF, which would corrupt GITHUB_OUTPUT." >&2
+                printf '::error::offending path (octal): %s\n' "$(printf '%s' "$f" | od -An -c | tr -s ' ')" >&2
+                exit 1
+                ;;
+            esac
+            case "$(basename -- "$f")" in
+              *$'\n'*|*$'\r'*) ;;  # already caught above
+              *)
+                # Bash case `[...]` bracket expressions can't cleanly cover
+                # `]`, `[`, `;`, `*`, `?` without quoting gymnastics that
+                # break on different shell versions; use grep for clarity.
+                if printf '%s' "$(basename -- "$f")" | LC_ALL=C grep -q '[][;*?]'; then
+                  echo "::error::Refusing to inspect: changed filename basename contains an InspectCode --include metacharacter (one of ;, *, ?, [, ]): $f" >&2
+                  exit 1
+                fi
+                ;;
+            esac
+          done
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No .cs files changed — skipping inspection."
+            echo "count=0" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "count=${#files[@]}" >> "$GITHUB_OUTPUT"
+          # Build the InspectCode --include mask from de-duplicated basenames.
+          # We loop instead of piping to xargs because xargs splits on any
+          # whitespace and would corrupt paths containing spaces/quotes.
+          declare -A seen=()
+          mask=''
+          for f in "${files[@]}"; do
+            b="$(basename -- "$f")"
+            if [ -z "${seen[$b]:-}" ]; then
+              seen[$b]=1
+              if [ -z "$mask" ]; then mask="**/$b"; else mask="$mask;**/$b"; fi
+            fi
+          done
+          echo "mask=$mask" >> "$GITHUB_OUTPUT"
+          # Persist the original NUL-delimited list so the report step gets
+          # exact paths (no whitespace re-splitting).
+          printf '%s\0' "${files[@]}" > .changed-files.nul
+
+      - name: Restore solution
+        if: steps.changed.outputs.count != '0' && env.SOLUTION != ''
+        run: dotnet restore "$SOLUTION"
+
+      - name: Restore .NET tools (pinned via .config/dotnet-tools.json)
+        # Run unconditionally — even when no .cs files changed. This workflow
+        # is triggered by changes to .config/dotnet-tools.json and the gate
+        # scripts themselves, so a count=0 run is exactly when we need to
+        # validate the manifest pin still resolves. Without this, a manifest
+        # change with a bad/nonexistent InspectCode version could merge and
+        # break the gate on the next PR that touches .cs.
+        # Manifest pins jb to a specific version so CI and dev machines run
+        # the exact same InspectCode build. Bump the manifest intentionally
+        # to upgrade.
+        run: dotnet tool restore
+
+      - name: Run InspectCode
+        if: steps.changed.outputs.count != '0' && env.SOLUTION != ''
+        # PR-controlled file names flow into the include mask. Pass the mask
+        # and solution via env vars (which run scripts see as plain shell
+        # variables) instead of interpolating the GitHub expression directly
+        # into the script body — a file name containing quotes or command
+        # substitution could otherwise break out of the quoted argument and
+        # execute arbitrary commands on the runner.
+        env:
+          INCLUDE_MASK: ${{ steps.changed.outputs.mask }}
+          SOLUTION: ${{ env.SOLUTION }}
+        run: |
+          # InspectCode defaults to XML regardless of output filename — the
+          # .sarif extension does NOT auto-select format. Without
+          # --format=Sarif the downstream ConvertFrom-Json parse blows up
+          # on XML output.
+          dotnet jb inspectcode "$SOLUTION" \
+            --output=inspectcode.sarif \
+            --format=Sarif \
+            --include="$INCLUDE_MASK" \
+            --no-build \
+            --absolute-paths \
+            --verbosity=WARN
+
+      - name: Report issues
+        if: steps.changed.outputs.count != '0' && env.SOLUTION != ''
+        shell: pwsh
+        # Same defense as Run InspectCode: never interpolate PR-controlled
+        # values directly into the run script. The pwsh body reads them via
+        # $env: so any quoting/escaping is the shell's problem, not ours.
+        env:
+          INCLUDE_MASK: ${{ steps.changed.outputs.mask }}
+          SOLUTION: ${{ env.SOLUTION }}
+        run: |
+          # Defend against the prior step exiting 0 without producing a SARIF
+          # report (e.g. include mask matched nothing, jb writing was aborted
+          # mid-run, or a partial/zero-byte file). Without this, a missing or
+          # empty inspectcode.sarif would surface as a generic Get-Content /
+          # ConvertFrom-Json failure that's hard to diagnose from CI logs.
+          if (-not (Test-Path inspectcode.sarif)) {
+              Write-Host "::error::InspectCode produced no SARIF report at inspectcode.sarif."
+              Write-Host "::error::Rerun locally to investigate:"
+              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --absolute-paths --verbosity=WARN"
+              exit 1
+          }
+          $sarifInfo = Get-Item inspectcode.sarif
+          if ($sarifInfo.Length -eq 0) {
+              Write-Host "::error::InspectCode produced an empty SARIF report at inspectcode.sarif (0 bytes)."
+              Write-Host "::error::Rerun locally to investigate:"
+              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --absolute-paths --verbosity=WARN"
+              exit 1
+          }
+
+          # Trim each entry and drop empties so values like "IDE0005, CA1822" or
+          # a stray trailing comma still produce clean rule IDs that match the
+          # SARIF results. Without this, " CA1822" (leading space) would never
+          # match and the intended ignore would silently no-op.
+          $ignored = @('${{ env.IGNORED_RULES }}' -split ',' |
+                       ForEach-Object { $_.Trim() } |
+                       Where-Object   { $_ -ne '' })
+          # Read the NUL-delimited changed-files list — paths may contain
+          # whitespace or quotes that would not survive newline splitting.
+          $stagedRaw = if (Test-Path .changed-files.nul) {
+              [System.IO.File]::ReadAllText('.changed-files.nul') -split "`0" |
+                  Where-Object { $_ -ne '' }
+          } else { @() }
+          $staged = @($stagedRaw | ForEach-Object { $_ -replace '\\','/' })
+          $stagedSet = [System.Collections.Generic.HashSet[string]]::new(
+              ($IsWindows ? [StringComparer]::OrdinalIgnoreCase : [StringComparer]::Ordinal))
+          $staged | ForEach-Object { [void]$stagedSet.Add($_) }
+
+          try {
+              $sarif = Get-Content inspectcode.sarif -Raw | ConvertFrom-Json
+          } catch {
+              Write-Host "::error::Failed to parse inspectcode.sarif as JSON: $($_.Exception.Message)"
+              Write-Host "::error::Rerun locally to investigate:"
+              Write-Host "::error::  dotnet jb inspectcode `"$($env:SOLUTION)`" --output=inspectcode.sarif --format=Sarif --include=`"$($env:INCLUDE_MASK)`" --no-build --absolute-paths --verbosity=WARN"
+              exit 1
+          }
+
+          # Normalize SARIF artifactLocation.uri — may be repo-relative POSIX,
+          # absolute, file:// URI, or './'-prefixed. Without this, real
+          # violations could be silently dropped from $stagedSet membership
+          # and the gate would pass commits it should block.
+          $workspacePosix = ('${{ github.workspace }}' -replace '\\','/').TrimEnd('/')
+          function Normalize-SarifUri {
+            param([Parameter(Mandatory)][string]$Uri)
+            $u = $Uri
+            # file:// URIs need [System.Uri] parsing to handle Windows-form
+            # `file:///C:/...` correctly (a naive scheme strip would leave
+            # `/C:/...` which never matches the workspace root).
+            # [System.Uri].LocalPath also percent-decodes for us.
+            if ($u -match '^file:') {
+              try {
+                $u = ([System.Uri]$u).LocalPath
+              } catch {
+                $u = $u -replace '^file:/{2,3}', ''
+                $u = [System.Uri]::UnescapeDataString($u)
+              }
+            } else {
+              # Non-file SARIF URIs are still URIs — relative paths with
+              # spaces or other URI-reserved characters are percent-encoded
+              # (e.g. `src/My%20File.cs`). The staged set stores raw git
+              # paths, so without decoding here those findings would never
+              # match $stagedSet and CI would miss blocking issues.
+              try {
+                $u = [System.Uri]::UnescapeDataString($u)
+              } catch {
+                # Leave $u as-is on the (very unlikely) decode failure.
+              }
+            }
+            $u = $u -replace '\\','/'
+            if ($u -like './*') { $u = $u.Substring(2) }
+            $cmp = if ($IsWindows) { [StringComparison]::OrdinalIgnoreCase } else { [StringComparison]::Ordinal }
+            if ($u.StartsWith("$workspacePosix/", $cmp)) { $u = $u.Substring($workspacePosix.Length + 1) }
+            return $u.TrimStart('/')
+          }
+
+          $failures = @($sarif.runs[0].results | Where-Object {
+              $_.level -in @('warning', 'error') -and
+              $_.ruleId -notin $ignored -and
+              $stagedSet.Contains((Normalize-SarifUri $_.locations[0].physicalLocation.artifactLocation.uri))
+          })
+
+          if ($failures.Count -eq 0) {
+            Write-Host "::notice::No blocking inspection issues in changed files."
+            exit 0
+          }
+
+          # Escape GitHub workflow-command special chars in the message + property
+          # values so SARIF text can't break ::error parsing or inject workflow
+          # commands. Per docs, message data needs %, CR, LF escapes; property
+          # values (file/line/title) additionally need ',' and ':' escapes.
+          # https://docs.github.com/en/actions/learn-github-actions/workflow-commands-for-github-actions#example-escaping-data
+          function Escape-WorkflowMessage {
+            param([Parameter(Mandatory)][AllowEmptyString()][string]$Value)
+            return ($Value -replace '%','%25' -replace "`r",'%0D' -replace "`n",'%0A')
+          }
+          function Escape-WorkflowProperty {
+            param([Parameter(Mandatory)][AllowEmptyString()][string]$Value)
+            return ((Escape-WorkflowMessage $Value) -replace ':','%3A' -replace ',','%2C')
+          }
+
+          Write-Host "::error::$($failures.Count) blocking inspection issue(s) in changed files:"
+          foreach ($f in $failures) {
+            $loc = $f.locations[0].physicalLocation
+            $file = Escape-WorkflowProperty (Normalize-SarifUri $loc.artifactLocation.uri)
+            $line = $loc.region.startLine
+            $msg  = Escape-WorkflowMessage  ($f.message.text)
+            $rule = Escape-WorkflowProperty ($f.ruleId)
+            Write-Host ("::error file={0},line={1},title={2}::{3}" -f $file, $line, $rule, $msg)
+          }
+          exit 1
+
+      - name: Upload SARIF report
+        if: always() && steps.changed.outputs.count != '0'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: inspectcode-sarif
+          path: inspectcode.sarif
+          if-no-files-found: ignore

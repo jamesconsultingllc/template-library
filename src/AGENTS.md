@@ -43,7 +43,7 @@ just as clearly as a Gherkin scenario, with less ceremony.
 - Single-method APIs with obvious inputs/outputs
 - Internal infrastructure libraries with no external stakeholder
 
-If skipped, drop both the `Reqnroll` and `Reqnroll.xUnit` package references and the `.feature` files from the project structure below.
+If skipped, drop both the `Reqnroll` and `Reqnroll.xunit.v3` package references and the `.feature` files from the project structure below.
 
 ---
 
@@ -66,15 +66,54 @@ Optional packages are explicitly marked as _(Optional)_ in the tables below.
 
 | Package | Purpose |
 |---------|---------|
-| `xUnit` | Unit test framework |
-| `FluentAssertions` | Readable assertion syntax |
-| `NSubstitute` | Mocking framework |
+| `xunit.v3` | Unit test framework; plain `Assert` for all assertions |
+| `xunit.runner.visualstudio` + `Microsoft.NET.Test.Sdk` | Runs tests under `dotnet test` and in Rider / Visual Studio |
+| `coverlet.collector` | Coverage (`--collect:"XPlat Code Coverage"`); CI emits OpenCover for Sonar and Cobertura for the PR coverage check |
+| `NSubstitute` + `NSubstitute.Analyzers.CSharp` | Mocking, with analyzers that catch misuse at build time |
 | `Bogus` | Realistic test data generation |
-| `Reqnroll` + `Reqnroll.xUnit` | _(Optional)_ BDD / Gherkin `.feature` file runner — see [Testing Methodology Override](#testing-methodology-override) |
-| `Verify.Xunit` | Snapshot testing for complex outputs |
+| `Reqnroll` + `Reqnroll.xunit.v3` | _(Optional)_ BDD / Gherkin `.feature` file runner — see [Testing Methodology Override](#testing-methodology-override) |
+| `Verify.XunitV3` | Snapshot testing for complex outputs |
 | `NetArchTest.Rules` | Enforce architecture rules |
 | `Microsoft.Extensions.Logging.Testing` | `FakeLogger<T>` for asserting log output |
 | `Microsoft.Extensions.Options` | `Options.Create<T>()` for test configuration |
+
+**Assertions:** use xUnit's `Assert` only. Do not add FluentAssertions (v8 and
+later need a commercial license) or another assertion library. For large or
+structured outputs, use a Verify snapshot instead of many asserts.
+
+```csharp
+var ex = Assert.Throws<ParsingException>(() => parser.Parse("doc-1", stream));
+Assert.Equal(ParsingErrors.DocumentTooLarge, ex.Code);
+Assert.Equal(expectedBytes, actualBytes);          // reports the first differing index
+Assert.DoesNotContain("secret-value", ex.Message);
+```
+
+**Mocking:** use NSubstitute. Substitute interfaces, not classes, and keep
+`NSubstitute.Analyzers.CSharp` in every test project.
+
+```csharp
+var store = Substitute.For<IDocumentStore>();
+store.Exists("doc-1").Returns(true);
+
+sut.Process("doc-1");
+
+store.Received(1).Save("doc-1", Arg.Any<ReadOnlyMemory<byte>>());
+```
+
+Test, benchmark and sample projects set `<IsPackable>false</IsPackable>`, since
+CI packs every packable project in the solution.
+
+xUnit v3 test projects are executables. Each test project sets:
+
+```xml
+<PropertyGroup>
+  <OutputType>Exe</OutputType>
+  <IsPackable>false</IsPackable>
+</PropertyGroup>
+```
+
+Moving an xUnit v2 project to v3 needs this change as well as the package
+references.
 
 ### Code Quality
 
@@ -125,11 +164,12 @@ tests/
 
 ## Multi-Targeting
 
-Support the two most recent .NET LTS/current versions:
+Target the two most recent supported .NET versions (currently .NET 10 LTS and
+.NET 11), so apps on either can use the package:
 
 ```xml
 <PropertyGroup>
-  <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+  <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
   <LangVersion>latestMajor</LangVersion>
   <Nullable>enable</Nullable>
   <ImplicitUsings>enable</ImplicitUsings>
@@ -137,23 +177,29 @@ Support the two most recent .NET LTS/current versions:
 </PropertyGroup>
 ```
 
+`latestMajor` compiles both targets with the SDK's newest C# version. Language
+features that need runtime types only the newer target has fail to compile on
+the older one, so guard them as below.
+
 ### Conditional Compilation
 
-When using APIs only available in newer targets:
+When using APIs only available in the newer target:
 
 ```csharp
-#if NET10_0_OR_GREATER
-    // Use new .NET 10 API
-    return span.TrySplit(separator, out var left, out var right);
+#if NET11_0_OR_GREATER
+    // Use the .NET 11 API
 #else
-    // Fallback for .NET 9
-    var index = span.IndexOf(separator);
-    if (index < 0) return false;
-    left = span[..index];
-    right = span[(index + 1)..];
-    return true;
+    // .NET 10 fallback with the same behavior
 #endif
 ```
+
+Rules:
+
+- The **public API is identical on every target.** Keep one shared
+  `PublicAPI.Shipped.txt` / `PublicAPI.Unshipped.txt` pair (not per target), so
+  `PublicApiAnalyzers` fails the build on any difference.
+- Newer-target code stays internal, with a fallback that behaves the same, and
+  tests run on every target (CI does this automatically).
 
 ---
 
@@ -515,14 +561,15 @@ public partial class ParseResult
 [Fact]
 public void Library_ShouldNot_DependOn_AspNetCore()
 {
-    Types.InAssembly(typeof(DocumentParser).Assembly)
+    var result = Types.InAssembly(typeof(DocumentParser).Assembly)
         .ShouldNot()
         .HaveDependencyOnAny(
             "Microsoft.AspNetCore",
             "Microsoft.Extensions.Hosting",
             "System.Net.Http")
-        .GetResult()
-        .IsSuccessful.Should().BeTrue();
+        .GetResult();
+
+    Assert.True(result.IsSuccessful, string.Join(", ", result.FailingTypeNames ?? []));
 }
 
 /// <summary>
@@ -532,10 +579,10 @@ public void Library_ShouldNot_DependOn_AspNetCore()
 public void TelemetrySources_ShouldFollow_NamingConvention()
 {
     foreach (var source in LibraryActivitySources.All)
-        source.Should().StartWith("MyCompany.MyLib.");
+        Assert.StartsWith("MyCompany.MyLib.", source);
 
     foreach (var meter in LibraryMeters.All)
-        meter.Should().StartWith("MyCompany.MyLib.");
+        Assert.StartsWith("MyCompany.MyLib.", meter);
 }
 
 /// <summary>
@@ -544,12 +591,13 @@ public void TelemetrySources_ShouldFollow_NamingConvention()
 [Fact]
 public void Exceptions_ShouldInherit_MyLibException()
 {
-    Types.InAssembly(typeof(DocumentParser).Assembly)
+    var result = Types.InAssembly(typeof(DocumentParser).Assembly)
         .That().Inherit(typeof(Exception))
         .And().DoNotHaveNameMatching("MyLibException")
         .Should().Inherit(typeof(MyLibException))
-        .GetResult()
-        .IsSuccessful.Should().BeTrue();
+        .GetResult();
+
+    Assert.True(result.IsSuccessful, string.Join(", ", result.FailingTypeNames ?? []));
 }
 ```
 
@@ -607,7 +655,8 @@ These sections from the shared AGENTS.md are **application-level concerns** — 
 
 ## Library Checklist (Pre-Merge)
 
-- [ ] Multi-targets `net9.0;net10.0` (or current two supported versions)
+- [ ] Multi-targets `net10.0;net11.0` (or the current two supported versions), with an identical public API on both
+- [ ] Tests use xUnit `Assert` and NSubstitute only; test and benchmark projects are `IsPackable=false`
 - [ ] `PublicApiAnalyzers` tracks API surface — no unintentional breaking changes
 - [ ] SemVer applied correctly (patch/minor/major per rules above)
 - [ ] NuGet metadata complete (PackageId, Authors, Description, README, SourceLink)
@@ -622,7 +671,7 @@ These sections from the shared AGENTS.md are **application-level concerns** — 
 - [ ] XML docs on ALL public types, methods, properties
 - [ ] Unit tests cover all public API surface (TDD — failing test first)
 - [ ] BDD `.feature` files written before implementation _(optional for libraries — see Testing Methodology Override)_
-- [ ] 90%+ test coverage on new code (enforced in CI)
+- [ ] At least 90% of changed, instrumented library lines are covered across the test targets. The Linux PR check excludes `tests/` and requires line data for each changed library file. A line compiled on only one target still counts. For a file containing only declarations with no executable lines, mark that exact path `coverage-non-instrumentable` in `.gitattributes` (e.g. `src/MyLib/IMarker.cs coverage-non-instrumentable`); remove the exemption if executable code is added. Reported lines always count.
 - [ ] `TreatWarningsAsErrors` enabled
 - [ ] Deterministic builds enabled for CI
 - [ ] README includes usage examples, telemetry registration, and error code reference
