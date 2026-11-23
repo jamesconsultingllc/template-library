@@ -191,6 +191,7 @@ jobs:
           export PATH="$venv/bin:$PATH"
           python -m pip install --disable-pip-version-check -r scripts/coverage-requirements.txt
           bash scripts/tests/pr-coverage.sh
+          bash scripts/tests/setup-gitflow.sh
           bash scripts/check-pr-coverage.sh "$PR_BASE" "$TEST_RESULTS"
 
       - name: End Sonar analysis

@@ -9,6 +9,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      git-versioning:
+        patterns:
+          - "nbgv"
+          - "Nerdbank.GitVersioning"
   - package-ecosystem: github-actions
     directory: /
     schedule:

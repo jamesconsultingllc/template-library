@@ -6,19 +6,6 @@ on:
       - main
       - master
       - develop
-    paths:
-      - '**/*.cs'
-      - '**/*.sln'
-      - '**/*.slnx'
-      - '**/*.csproj'
-      - '**/Directory.Build.props'
-      - '**/Directory.Build.targets'
-      - 'scripts/find-solution.sh'
-      - '.editorconfig'
-      - '.config/dotnet-tools.json'
-      - '.github/workflows/code-inspection.yml'
-      - 'scripts/precommit-inspect.ps1'
-      - 'scripts/tests/precommit-snapshot.ps1'
 
 permissions:
   contents: read
