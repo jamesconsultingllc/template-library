@@ -228,7 +228,7 @@ jobs:
 
       - name: Upload nupkg artifact
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nupkg-${{ github.run_number }}
           path: ./artifacts/*.nupkg
@@ -237,7 +237,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-${{ matrix.name }}-${{ github.run_number }}
           path: ${{ env.TEST_RESULTS }}/**/*.trx
@@ -370,7 +370,7 @@ jobs:
           done
 
       - name: Upload signed package artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-${{ steps.version.outputs.version }}
           path: ./artifacts/*.nupkg
@@ -505,7 +505,7 @@ jobs:
           done
 
       - name: Upload signed package artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-${{ steps.version.outputs.version }}
           path: ./artifacts/*.nupkg
