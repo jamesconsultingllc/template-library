@@ -671,7 +671,7 @@ These sections from the shared AGENTS.md are **application-level concerns** — 
 - [ ] XML docs on ALL public types, methods, properties
 - [ ] Unit tests cover all public API surface (TDD — failing test first)
 - [ ] BDD `.feature` files written before implementation _(optional for libraries — see Testing Methodology Override)_
-- [ ] At least 90% of changed, instrumented library lines are covered across the test targets. The Linux PR check excludes `tests/` and requires line data for each changed library file. A line compiled on only one target still counts. For a file containing only declarations with no executable lines, mark that exact path `coverage-non-instrumentable` in `.gitattributes` (e.g. `src/MyLib/IMarker.cs coverage-non-instrumentable`); remove the exemption if executable code is added. Reported lines always count.
+- [ ] At least 90% of changed, instrumented library lines are covered across the test targets. The Linux PR check excludes test, benchmark and sample directories (case-insensitive `tests/`, `*Tests/`, `*Benchmark/`, `*Benchmarks/`, `*Sample/` and `*Samples/`, including `*.Tests` projects outside `tests/`) and requires line data for each changed library file. A line compiled on only one target still counts. For a file containing only declarations with no executable lines, mark that exact path `coverage-non-instrumentable` in `.gitattributes` (e.g. `src/MyLib/IMarker.cs coverage-non-instrumentable`); remove the exemption if executable code is added. Reported lines always count.
 - [ ] `TreatWarningsAsErrors` enabled
 - [ ] Deterministic builds enabled for CI
 - [ ] README includes usage examples, telemetry registration, and error code reference

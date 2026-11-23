@@ -11,7 +11,10 @@ scope=(
   ':(exclude,icase,glob)**/tests/**'
   ':(exclude,icase,glob)**/*Tests/**'
   ':(exclude,icase,glob)**/*Benchmarks/**'
+  ':(exclude,icase,glob)**/*Benchmark/**'
   ':(exclude,icase,glob)**/samples/**'
+  ':(exclude,icase,glob)**/*Samples/**'
+  ':(exclude,icase,glob)**/*Sample/**'
 )
 git diff --no-color --no-ext-diff --diff-filter=ACMR "$base" HEAD -- "${scope[@]}" > "$patch"
 if [[ ! -s "$patch" ]]; then

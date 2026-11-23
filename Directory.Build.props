@@ -68,7 +68,7 @@
     <!-- Auto-versioning from git height. Gated on version.json existing so consumers who copy
          these props into a repo that doesn't have one yet (or intentionally omit/delete it)
          can still restore. version.json ships in this repo, so the package is active by default. -->
-    <PackageReference Include="Nerdbank.GitVersioning" Version="3.9.50" PrivateAssets="all"
+    <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all"
                       Condition="Exists('$(MSBuildThisFileDirectory)version.json')" />
     <!-- SourceLink for debugging into NuGet packages from GitHub. -->
     <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="all" />

@@ -15,6 +15,20 @@ git add .
 git -c user.name=Test -c user.email=test@example.invalid commit -qm docs
 bash "$gate" "$base" reports
 
+for path in \
+  benchmarks/Example.cs \
+  benchmark/Example.cs \
+  src/MyLib.Benchmarks/Example.cs \
+  samples/Example.cs \
+  src/MyLib.Samples/Example.cs \
+  src/MyLib.Tests/Example.cs; do
+  mkdir -p "$(dirname "$path")"
+  echo 'int Example() => 1;' > "$path"
+  git add -- "$path"
+  git -c user.name=Test -c user.email=test@example.invalid commit -qm non-library
+  bash "$gate" "$base" reports
+done
+
 for i in {1..10}; do echo "int Method$i() => $i;"; done > 'src/My Library/Example.cs'
 git add src
 git -c user.name=Test -c user.email=test@example.invalid commit -qm library

@@ -97,7 +97,7 @@ jobs:
           }
 
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # NBGV + Sonar both need full history
 
@@ -138,10 +138,11 @@ jobs:
 
       - name: Setup Java (Sonar scanner requires JRE)
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
-        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
+          problem-matcher: true
 
       - name: Restore
         if: ${{ env.SOLUTION != '' }}
@@ -191,6 +192,7 @@ jobs:
           export PATH="$venv/bin:$PATH"
           python -m pip install --disable-pip-version-check -r scripts/coverage-requirements.txt
           bash scripts/tests/pr-coverage.sh
+          bash scripts/tests/setup-gitflow.sh
           bash scripts/check-pr-coverage.sh "$PR_BASE" "$TEST_RESULTS"
 
       - name: End Sonar analysis
@@ -228,7 +230,7 @@ jobs:
 
       - name: Upload nupkg artifact
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nupkg-${{ github.run_number }}
           path: ./artifacts/*.nupkg
@@ -237,7 +239,7 @@ jobs:
 
       - name: Upload test results
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-results-${{ matrix.name }}-${{ github.run_number }}
           path: ${{ env.TEST_RESULTS }}/**/*.trx
@@ -264,7 +266,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -323,7 +325,7 @@ jobs:
       #   Issuer:   https://token.actions.githubusercontent.com
       #   Audience: api://AzureADTokenExchange
       - name: Azure login (OIDC)
-        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -370,7 +372,7 @@ jobs:
           done
 
       - name: Upload signed package artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-${{ steps.version.outputs.version }}
           path: ./artifacts/*.nupkg
@@ -397,7 +399,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -463,7 +465,7 @@ jobs:
             --output ./artifacts
 
       - name: Azure login (OIDC)
-        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -505,14 +507,14 @@ jobs:
           done
 
       - name: Upload signed package artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: published-${{ steps.version.outputs.version }}
           path: ./artifacts/*.nupkg
           retention-days: 90
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           tag_name: v${{ steps.version.outputs.version }}
           generate_release_notes: true
