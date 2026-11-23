@@ -6,7 +6,13 @@ results="${2:?expected test results directory}"
 work="$(mktemp -d)"
 trap 'rm -rf -- "$work"' EXIT
 patch="$work/changes.diff"
-scope=('*.cs' ':(exclude,icase,glob)**/tests/**')
+scope=(
+  '*.cs'
+  ':(exclude,icase,glob)**/tests/**'
+  ':(exclude,icase,glob)**/*Tests/**'
+  ':(exclude,icase,glob)**/*Benchmarks/**'
+  ':(exclude,icase,glob)**/samples/**'
+)
 git diff --no-color --no-ext-diff --diff-filter=ACMR "$base" HEAD -- "${scope[@]}" > "$patch"
 if [[ ! -s "$patch" ]]; then
   echo "No changed library C# files to check."
