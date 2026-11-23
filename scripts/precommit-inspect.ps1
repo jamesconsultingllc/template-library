@@ -156,7 +156,11 @@ if ($LASTEXITCODE -ne 0) { throw 'Could not create the temporary inspection repo
 Set-Location -LiteralPath $snapshot
 & git read-tree --reset -u $tree
 if ($LASTEXITCODE -ne 0) { throw 'Could not materialize the staged tree for inspection.' }
-$repoRoot = (Get-Location).Path
+$repoRoot = & git rev-parse --show-toplevel
+if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($repoRoot)) {
+    throw 'Could not resolve the physical inspection root.'
+}
+Set-Location -LiteralPath $repoRoot
 if (-not $Solution) { $Solution = Find-Solution }
 
 function Ensure-Jb {
