@@ -1,0 +1,428 @@
+name: CI
+
+# GitFlow Pattern B — single workflow file (required so NuGet Trusted
+# Publishing can match on a stable filename). Adapted from
+# jamesconsultingllc/james-consulting-core.
+#
+#   - Push to any tracked branch / PR / workflow_dispatch -> build-test only
+#   - Push to release/**                                  -> build-test + publish-rc
+#                                                            (version.json must be '<major>.<minor>.<patch>-rc')
+#   - Push tag v*                                         -> build-test + publish-stable
+#                                                            (tag must equal nbgv's version AND the commit
+#                                                             must be reachable from $STABLE_BRANCH)
+#
+# The solution is found by scripts/find-solution.sh (single *.sln/*.slnx under
+# src/ or the repo root), or set explicitly with the SOLUTION repository
+# variable. Every packable project in the solution is packed and published;
+# mark test, benchmark and sample projects <IsPackable>false</IsPackable>.
+on:
+  push:
+    branches: [develop, main, master, 'feature/**', 'bugfix/**', 'release/**', 'hotfix/**']
+    tags:     ['v*']
+  pull_request:
+    branches: [develop, main, master]
+  workflow_dispatch:
+
+# Cancel stale runs on branch pushes; never cancel a tag publish mid-flight.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  # Run JavaScript-based actions on Node.js 24.
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  SOLUTION: ${{ vars.SOLUTION }}
+  STABLE_BRANCH: ${{ vars.STABLE_BRANCH || 'main' }}  # branch from which v* tags must be cut
+
+jobs:
+  # ─────────────────────────────────────────────────────────────────────────
+  # Always-on gating job: build and test on every OS, for every push/PR/tag.
+  # Sonar, packing and artifact upload run on the Linux leg only.
+  # ─────────────────────────────────────────────────────────────────────────
+  build-test:
+    name: Build, Test, Analyze (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write   # actions/upload-artifact@v4 uses the Actions API to create artifact records.
+    env:
+      # Sonar runs only where SONAR_TOKEN is available (not fork PRs).
+      SONAR_TOKEN_SET: ${{ secrets.SONAR_TOKEN != '' && 'true' || 'false' }}
+      PRIMARY: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0  # NBGV + Sonar both need full history
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Locate solution
+        run: echo "SOLUTION=$(bash scripts/find-solution.sh --optional)" >> "$GITHUB_ENV"
+
+      - name: Setup Java (Sonar scanner requires JRE)
+        if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Restore
+        if: ${{ env.SOLUTION != '' }}
+        run: dotnet restore "$SOLUTION"
+
+      - name: Install Sonar scanner
+        if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
+        run: dotnet tool install --global dotnet-sonarscanner
+
+      - name: Begin Sonar analysis
+        if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          dotnet sonarscanner begin \
+            /k:"${{ vars.SONAR_PROJECT_KEY }}" \
+            /o:"${{ vars.SONAR_ORG }}" \
+            /d:sonar.host.url="https://sonarcloud.io" \
+            /d:sonar.token="$SONAR_TOKEN" \
+            /d:sonar.cs.opencover.reportsPaths="**/coverage.opencover.xml" \
+            /d:sonar.coverage.exclusions="**/*Tests/**,**/*.Tests/**,**/*Benchmarks/**"
+
+      - name: Build
+        if: ${{ env.SOLUTION != '' }}
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Test (with coverage)
+        if: ${{ env.SOLUTION != '' }}
+        # Runs every target framework each test project declares.
+        run: |
+          dotnet test "$SOLUTION" \
+            --configuration Release \
+            --no-build \
+            --logger "trx" \
+            --collect:"XPlat Code Coverage" \
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+
+      - name: End Sonar analysis
+        if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
+
+      - name: Pack (preview, for artifact only)
+        if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' }}
+        # CI suffix prevents accidental consumption of an unpublished build.
+        # publish-rc / publish-stable below produce the real signed packages.
+        run: |
+          dotnet pack "$SOLUTION" \
+            --configuration Release \
+            --no-build \
+            --output ./artifacts \
+            -p:VersionSuffix="ci.${{ github.run_number }}"
+
+      - name: Upload nupkg artifact
+        if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nupkg-${{ github.run_number }}
+          path: ./artifacts/*.nupkg
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-results-${{ matrix.os }}-${{ github.run_number }}
+          path: '**/TestResults/**/*.trx'
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # RC publish — release/** branches only. Only runs after build-test passes.
+  # ─────────────────────────────────────────────────────────────────────────
+  publish-rc:
+    name: Sign & Publish RC
+    needs: build-test
+    if: startsWith(github.ref, 'refs/heads/release/')
+    runs-on: windows-latest  # Trusted Signing CLI calls Windows-only APIs.
+    environment: release
+
+    permissions:
+      id-token: write   # Required for OIDC (azure/login + NuGet/login)
+      contents: read
+      actions: write    # actions/upload-artifact@v4 uses the Actions API to create artifact records.
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Locate solution
+        run: echo "SOLUTION=$(bash scripts/find-solution.sh)" >> "$GITHUB_ENV"
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Determine RC version
+        id: version
+        run: |
+          set -euo pipefail
+          VERSION=$(dotnet nbgv get-version -v NuGetPackageVersion)
+          if [ -z "$VERSION" ]; then
+            echo "::error::nbgv returned empty NuGetPackageVersion"
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ -rc(\.[0-9]+)?$ ]]; then
+            echo "::error::Expected RC version on release/* branch but got '$VERSION'. Is version.json set to '<MAJOR>.<MINOR>.<PATCH>-rc'?"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing $VERSION (rc) from $SOLUTION"
+
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+
+      - name: Build
+        env:
+          CI: 'true'
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Pack
+        run: |
+          dotnet pack "$SOLUTION" \
+            --configuration Release \
+            --no-build \
+            --output ./artifacts
+
+      # ----- Azure Trusted Signing -----
+      # Federated credential required on the Entra app behind AZURE_CLIENT_ID:
+      #   Subject:  repo:<owner>/<repo>:environment:release
+      #   Issuer:   https://token.actions.githubusercontent.com
+      #   Audience: api://AzureADTokenExchange
+      - name: Azure login (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install dotnet sign
+        shell: pwsh
+        run: dotnet tool install --global sign --version ${{ vars.SIGN_TOOL_VERSION || '0.9.1-beta.24469.1' }}
+
+      - name: Sign nupkg(s)
+        shell: pwsh
+        run: |
+          sign code trusted-signing `
+            --trusted-signing-endpoint "${{ vars.TRUSTED_SIGNING_ENDPOINT }}" `
+            --trusted-signing-account "${{ vars.TRUSTED_SIGNING_ACCOUNT }}" `
+            --trusted-signing-certificate-profile "${{ vars.TRUSTED_SIGNING_PROFILE }}" `
+            --base-directory "$(Get-Location)\artifacts" `
+            "*.nupkg"
+
+      # ----- NuGet Trusted Publishing (OIDC, no API key) -----
+      # NUGET_USER must be the nuget.org USERNAME of the trust-policy CREATOR.
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to nuget.org
+        run: |
+          set -euo pipefail
+          # `dotnet nuget push` does not expand globs, and bash does not expand
+          # them inside double quotes — enumerate explicitly and push each file.
+          # `--skip-duplicate` keeps the job idempotent across retries.
+          mapfile -t NUPKGS < <(compgen -G "./artifacts/*.nupkg" || true)
+          if [ "${#NUPKGS[@]}" -eq 0 ]; then
+            echo "::error::No .nupkg files found in ./artifacts to push."
+            exit 1
+          fi
+          for pkg in "${NUPKGS[@]}"; do
+            dotnet nuget push "$pkg" \
+              --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
+
+      - name: Upload signed package artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: published-${{ steps.version.outputs.version }}
+          path: ./artifacts/*.nupkg
+          retention-days: 90
+
+  # ─────────────────────────────────────────────────────────────────────────
+  # Stable publish — only on v* tags. Verifies tag matches nbgv's version
+  # and that the tagged commit is reachable from $STABLE_BRANCH.
+  # ─────────────────────────────────────────────────────────────────────────
+  publish-stable:
+    name: Sign & Publish Stable
+    needs: build-test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    environment: release
+
+    permissions:
+      id-token: write
+      contents: write  # Required by softprops/action-gh-release. RC job does not get this.
+      actions: write   # actions/upload-artifact@v4 uses the Actions API to create artifact records.
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+
+      - name: Locate solution
+        run: echo "SOLUTION=$(bash scripts/find-solution.sh)" >> "$GITHUB_ENV"
+
+      - name: Restore tools
+        run: dotnet tool restore
+
+      - name: Determine stable version
+        id: version
+        run: |
+          set -euo pipefail
+
+          # Tag must be a clean stable v<MAJOR>.<MINOR>.<PATCH>.
+          if [[ ! "${GITHUB_REF}" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Stable tags must match v<MAJOR>.<MINOR>.<PATCH> exactly. Got: ${GITHUB_REF#refs/tags/}"
+            exit 1
+          fi
+          TAG_VERSION="${GITHUB_REF#refs/tags/v}"
+
+          # On a tagged commit reachable from $STABLE_BRANCH (a public release
+          # ref), nbgv must produce exactly the tag version.
+          NBGV_VERSION=$(dotnet nbgv get-version -v NuGetPackageVersion)
+          if [ "$NBGV_VERSION" != "$TAG_VERSION" ]; then
+            echo "::error::Tag v$TAG_VERSION does not match nbgv-computed version '$NBGV_VERSION'. Bump version.json on $STABLE_BRANCH to '$TAG_VERSION' before tagging."
+            exit 1
+          fi
+
+          # Tag commit must be on $STABLE_BRANCH so an untested SHA can't ship.
+          git fetch origin "$STABLE_BRANCH" >/dev/null 2>&1 || git fetch origin "$STABLE_BRANCH"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$STABLE_BRANCH"; then
+            echo "::error::Tag ${GITHUB_REF#refs/tags/} points at $GITHUB_SHA which is not on origin/$STABLE_BRANCH. Stable tags must be cut from $STABLE_BRANCH."
+            exit 1
+          fi
+
+          echo "version=$TAG_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Publishing $TAG_VERSION (stable) from $SOLUTION"
+
+      - name: Restore
+        run: dotnet restore "$SOLUTION"
+
+      - name: Build
+        env:
+          CI: 'true'
+        run: dotnet build "$SOLUTION" --configuration Release --no-restore
+
+      - name: Pack
+        run: |
+          dotnet pack "$SOLUTION" \
+            --configuration Release \
+            --no-build \
+            --output ./artifacts
+
+      - name: Azure login (OIDC)
+        uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install dotnet sign
+        shell: pwsh
+        run: dotnet tool install --global sign --version ${{ vars.SIGN_TOOL_VERSION || '0.9.1-beta.24469.1' }}
+
+      - name: Sign nupkg(s)
+        shell: pwsh
+        run: |
+          sign code trusted-signing `
+            --trusted-signing-endpoint "${{ vars.TRUSTED_SIGNING_ENDPOINT }}" `
+            --trusted-signing-account "${{ vars.TRUSTED_SIGNING_ACCOUNT }}" `
+            --trusted-signing-certificate-profile "${{ vars.TRUSTED_SIGNING_PROFILE }}" `
+            --base-directory "$(Get-Location)\artifacts" `
+            "*.nupkg"
+
+      - name: NuGet login (OIDC)
+        id: nuget-login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to nuget.org
+        run: |
+          set -euo pipefail
+          mapfile -t NUPKGS < <(compgen -G "./artifacts/*.nupkg" || true)
+          if [ "${#NUPKGS[@]}" -eq 0 ]; then
+            echo "::error::No .nupkg files found in ./artifacts to push."
+            exit 1
+          fi
+          for pkg in "${NUPKGS[@]}"; do
+            dotnet nuget push "$pkg" \
+              --api-key "${{ steps.nuget-login.outputs.NUGET_API_KEY }}" \
+              --source https://api.nuget.org/v3/index.json \
+              --skip-duplicate
+          done
+
+      - name: Upload signed package artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: published-${{ steps.version.outputs.version }}
+          path: ./artifacts/*.nupkg
+          retention-days: 90
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          generate_release_notes: true
+          files: ./artifacts/*.nupkg

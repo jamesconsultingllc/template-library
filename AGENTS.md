@@ -293,6 +293,52 @@ All code must follow **OWASP WSTG v4.2** and address **OWASP Top 10:2025**.
 
 ---
 
+## CI, Versioning and Release
+
+The template ships the same pipeline as `jamesconsultingllc/james-consulting-core`.
+
+| File | What it does |
+|------|--------------|
+| `.github/workflows/ci.yml` | Build and test on Ubuntu, Windows and macOS for every push and PR; signed RC packages from `release/**`; signed stable packages and a GitHub Release from `v*` tags |
+| `.github/workflows/code-inspection.yml` | JetBrains InspectCode (the Rider/ReSharper engine) on the `.cs` files a PR changes |
+| `.github/dependabot.yml` | Weekly NuGet and GitHub Actions updates |
+| `.config/dotnet-tools.json` | Pins `nbgv` and `jb` so CI and every machine run the same versions |
+| `scripts/find-solution.sh` | Finds the single `*.sln`/`*.slnx` under `src/` or the root (override with the `SOLUTION` repository variable) |
+| `scripts/setup-hooks.ps1`, `.githooks/pre-commit` | Runs the same InspectCode check before each commit; run `pwsh scripts/setup-hooks.ps1` once per clone |
+
+**Rules**
+
+- Keep the workflow file name `ci.yml`: NuGet Trusted Publishing matches on it.
+- Versions come from `version.json` (Nerdbank.GitVersioning). Never set
+  `<Version>` in a project file.
+- CI packs every packable project in the solution. Set
+  `<IsPackable>false</IsPackable>` on test, benchmark and sample projects.
+- Pin every action to a commit SHA, with the version in a comment.
+
+**Releasing**
+
+1. Branch `release/x.y.z` from `develop` and set `version.json` to `x.y.z-rc`.
+   Each push publishes a signed `x.y.z-rc.N` package to nuget.org.
+2. Merge to `main` with `version.json` set to `x.y.z`, then tag `vx.y.z` on
+   `main`. CI checks the tag equals nbgv's version and is on `main`, then
+   publishes the signed package and creates a GitHub Release.
+3. Merge `main` back to `develop` and bump `version.json` to the next
+   `-alpha.{height}` version.
+
+**One-time setup per repository** (can't be done from code):
+
+| Item | Where |
+|------|-------|
+| `release` environment | Repository settings → Environments |
+| `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` secrets | `release` environment |
+| Federated credential, subject `repo:<owner>/<repo>:environment:release`, issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange` | Entra app behind `AZURE_CLIENT_ID` |
+| `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` variables (optional `SIGN_TOOL_VERSION`) | Repository or environment variables |
+| Trusted Publishing policy for this repo and `ci.yml`, and the `NUGET_USER` secret (the nuget.org user who created the policy) | nuget.org account settings |
+| Optional: `SONAR_TOKEN` secret, `SONAR_PROJECT_KEY` and `SONAR_ORG` variables | Repository settings |
+| Optional: `SOLUTION` variable when the repo has more than one solution; `STABLE_BRANCH` when the stable branch isn't `main` | Repository variables |
+
+---
+
 ## Azure DevOps Integration
 
 ### Before Starting a Task
