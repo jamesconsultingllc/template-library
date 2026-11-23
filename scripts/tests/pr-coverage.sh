@@ -38,5 +38,17 @@ report() {
 }
 report net10 1 8
 expect_failure '80% changed-line coverage'
+sed 's|src/My Library/Example.cs|src/Unrelated.cs|' reports/net10/coverage.cobertura.xml > reports/net11/coverage.cobertura.xml
+rm reports/net10/coverage.cobertura.xml
+expect_failure 'only an unrelated source is present'
+report net10 1 8
+sed '/number="9"/d; /number="10"/d' reports/net10/coverage.cobertura.xml > reports/net11/coverage.cobertura.xml
+expect_failure 'two uncovered lines exist only on net10'
 report net11 9 9
 bash "$gate" "$base" reports  # 9 distinct lines across both reports, exactly 90%.
+
+echo 'public interface IMarker {}' > 'src/IMarker.cs'
+echo 'src/IMarker.cs coverage-non-instrumentable' > .gitattributes
+git add .gitattributes src/IMarker.cs
+git -c user.name=Test -c user.email=test@example.invalid commit -qm marker
+bash "$gate" "$base" reports
