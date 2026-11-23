@@ -42,7 +42,7 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($repoRootRaw)) {
 $repoRoot = $repoRootRaw.Trim()
 Set-Location $repoRoot
 
-if (-not $Solution) {
+function Find-Solution {
     # Auto-detect: prefer src/*.sln or src/*.slnx (the canonical layout in
     # this org); only fall back to the repo root when src/ has none. Using a
     # flat sort+first across both folders would let a stray root solution win
@@ -64,7 +64,7 @@ if (-not $Solution) {
         Write-Warning "pre-commit: multiple solution files found, using $($candidates[0].FullName)."
         Write-Warning "  Pass -Solution <path> explicitly to override."
     }
-    $Solution = (Resolve-Path $candidates[0].FullName -Relative)
+    return (Resolve-Path $candidates[0].FullName -Relative)
 }
 
 # Use NUL-delimited output (`-z`) so a staged path containing a newline
@@ -125,6 +125,39 @@ if (-not $stagedFiles) {
 # Use case-sensitive comparisons on POSIX filesystems (Linux/macOS) where
 # Foo.cs and foo.cs are distinct files. Windows/NTFS is case-insensitive.
 $pathComparer = if ($IsWindows) { [StringComparer]::OrdinalIgnoreCase } else { [StringComparer]::Ordinal }
+
+# Capture the actual commit index, including any alternate index set by Git.
+# A private local clone supplies history for Git-based MSBuild tasks without
+# modifying the developer's checkout or registering a worktree to recover.
+$tree = & git write-tree
+if ($LASTEXITCODE -ne 0) { throw 'Could not snapshot the commit index.' }
+$gitVars = & git rev-parse --local-env-vars
+if ($LASTEXITCODE -ne 0) { throw 'Could not identify repository-local Git settings.' }
+$source = $repoRoot
+if ($Solution) {
+    $Solution = [IO.Path]::GetRelativePath($source, [IO.Path]::GetFullPath($Solution, $source))
+    if ([IO.Path]::IsPathRooted($Solution) -or ($Solution -split '[/\\]')[0] -eq '..') {
+        throw 'The solution must be inside the repository to inspect the staged copy.'
+    }
+}
+$snapshot = Join-Path ([IO.Path]::GetTempPath()) "precommit-index-$([Guid]::NewGuid())"
+$reportPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-report-$([Guid]::NewGuid()).sarif"
+$savedEnv = @{}
+try {
+foreach ($name in $gitVars) {
+    $value = [Environment]::GetEnvironmentVariable($name)
+    if ($null -ne $value) {
+        $savedEnv[$name] = $value
+        [Environment]::SetEnvironmentVariable($name, $null)
+    }
+}
+& git clone --quiet --local --shared --no-checkout -- $source $snapshot
+if ($LASTEXITCODE -ne 0) { throw 'Could not create the temporary inspection repository.' }
+Set-Location -LiteralPath $snapshot
+& git read-tree --reset -u $tree
+if ($LASTEXITCODE -ne 0) { throw 'Could not materialize the staged tree for inspection.' }
+$repoRoot = (Get-Location).Path
+if (-not $Solution) { $Solution = Find-Solution }
 
 function Ensure-Jb {
     # Prefer the manifest-pinned local tool (`dotnet jb`) over a globally-
@@ -223,78 +256,6 @@ if ($null -eq $jb) {
 
 Write-Host "pre-commit: inspecting $($stagedFiles.Count) staged .cs file(s)..." -ForegroundColor Cyan
 
-# The hook must inspect the exact content being committed (the index), not
-# the working tree. If a developer has unstaged edits in a staged file, a
-# working-tree inspection would either fail the commit on code that is not
-# being committed, or — worse — pass after an unstaged fix while committing
-# the still-broken staged version.
-#
-# So save unstaged changes to tracked files as a binary patch, make the
-# working tree match the index for the inspection, then re-apply the patch.
-# This replaces `git stash --keep-index`, whose pop can conflict on a line
-# that is both staged and edited again, leaving conflict markers and an
-# unmerged index. The index is never touched, and if the patch can't be
-# re-applied the commit is aborted with the patch file kept for recovery.
-# Untracked files are left in place.
-
-# Helper invoked before every `exit` below and from the `finally` block.
-# Re-applies the saved unstaged changes. Idempotent. If the patch doesn't
-# apply cleanly, the commit is aborted and the patch file is kept, so no work
-# is lost.
-function Restore-WorkingTree {
-    if (-not $script:stashed) { return }
-    $script:stashed = $false
-    & git apply --binary --whitespace=nowarn -- $script:patchPath 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host ""
-        Write-Host "pre-commit: could not re-apply your unstaged changes; the commit is aborted." -ForegroundColor Red
-        Write-Host "  They are saved in: $($script:patchPath)" -ForegroundColor Yellow
-        Write-Host "  Restore them with: git apply --binary `"$($script:patchPath)`"" -ForegroundColor Yellow
-        exit 1
-    }
-    Remove-Item $script:patchPath -Force -ErrorAction SilentlyContinue
-}
-
-$script:patchPath = $null
-$script:stashed = $false
-$patchPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-inspect-$([Guid]::NewGuid()).patch"
-& git diff --binary --no-color --no-ext-diff "--output=$patchPath" 2>$null | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Remove-Item $patchPath -Force -ErrorAction SilentlyContinue
-    Write-Warning "pre-commit: could not save unstaged changes (git diff exit $LASTEXITCODE); skipping inspection."
-    Write-Warning "  Bypass in an emergency with: git commit --no-verify"
-    exit 0
-}
-if ((Test-Path $patchPath) -and (Get-Item $patchPath).Length -gt 0) {
-    $script:patchPath = $patchPath
-    & git checkout --quiet -- . 2>$null | Out-Null
-    $checkoutExit = $LASTEXITCODE
-    $script:stashed = $true
-    if ($checkoutExit -ne 0) {
-        # Put back whatever was reset, then skip: inspecting a half-reset
-        # tree could judge code that isn't being committed.
-        Restore-WorkingTree
-        Write-Warning "pre-commit: could not reset the working tree to the index (exit $checkoutExit); skipping inspection."
-        exit 0
-    }
-} else {
-    Remove-Item $patchPath -Force -ErrorAction SilentlyContinue
-}
-
-$reportPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-inspect-$([Guid]::NewGuid()).sarif"
-# Mirror to $script: so Remove-Report (which references $script:reportPath) can
-# actually find and delete the temp SARIF file on every exit path. Without this
-# the function's $script:reportPath would be $null and the temp file would leak.
-$script:reportPath = $reportPath
-
-
-# Everything from here on runs with the developer's unstaged work set aside.
-# The explicit Restore-WorkingTree / Remove-Report calls before each `exit`
-# handle the expected paths; this try/finally also re-applies it when a
-# terminating error or an interrupted inspection (Ctrl+C) ends the script
-# early. Restore-WorkingTree is idempotent, so running it twice is safe.
-try {
-
 # --include uses file-name wildcards; we use **/<leaf> so patterns match the
 # solution layout. The mask is semicolon-delimited and InspectCode interprets
 # `*`, `?`, `[`, `]` as wildcard metacharacters. A basename containing any of
@@ -306,7 +267,6 @@ try {
 # contains one we can't escape.
 $badSep = @($stagedFiles | Where-Object { (Split-Path $_ -Leaf) -match '[;*?\[\]]' })
 if ($badSep.Count -gt 0) {
-    Restore-WorkingTree
     Write-Host ""
     Write-Host "pre-commit: refusing to inspect — staged filename contains InspectCode --include metacharacters (;, *, ?, [, ]):" -ForegroundColor Red
     $badSep | ForEach-Object { Write-Host "  $_" -ForegroundColor Red }
@@ -339,7 +299,7 @@ $jbArgs = @(
     # downstream ConvertFrom-Json parse blows up on XML output.
     '--format=Sarif',
     "--include=$includeMask",
-    '--no-build',
+    # The index snapshot has no bin/obj; allow InspectCode's normal build.
     # Report absolute paths: by default InspectCode reports paths relative to
     # the solution, which don't match the repo-relative staged files when the
     # solution lives under src/. Normalize-SarifUri strips the repo root.
@@ -353,18 +313,6 @@ $invokeArgs = $jb.Prefix + $jbArgs
 $jbExit = $LASTEXITCODE
 $sw.Stop()
 Write-Host "pre-commit: inspection finished in $([int]$sw.Elapsed.TotalSeconds)s." -ForegroundColor DarkGray
-
-# Helper so the temp SARIF file is removed on every exit path — success,
-# parse error, jb failure, or missing report. PowerShell `exit` skips
-# enclosing `finally` blocks, so we explicitly cleanup before each `exit`.
-# Also re-applies any unstaged changes saved earlier, since every
-# `Remove-Report` site is downstream of that point.
-function Remove-Report {
-    if ($script:reportPath -and (Test-Path $script:reportPath)) {
-        Remove-Item $script:reportPath -Force -ErrorAction SilentlyContinue
-    }
-    Restore-WorkingTree
-}
 
 # Build a copy/paste-safe rerun command. Quote any arg that contains whitespace
 # or shell metacharacters so the temp SARIF path (and any other surprising
@@ -386,7 +334,6 @@ $rerunParts = @($jb.Command) + $jb.Prefix + $jbArgs
 $rerunCmd = ($rerunParts | ForEach-Object { Format-ShellArg $_ }) -join ' '
 
 if ($jbExit -ne 0) {
-    Remove-Report
     Write-Host "" -ForegroundColor Red
     Write-Host "pre-commit: '$($jb.Command) $($jb.Prefix -join ' ') inspectcode' exited with code $jbExit (restore/build/tool failure)." -ForegroundColor Red
     Write-Host "  Re-run manually to see the full output:" -ForegroundColor Yellow
@@ -396,9 +343,6 @@ if ($jbExit -ne 0) {
 }
 
 if (-not (Test-Path $reportPath)) {
-    # No report produced — nothing to clean up, but call Remove-Report for
-    # symmetry in case a partial file exists.
-    Remove-Report
     Write-Host "pre-commit: 'jb inspectcode' returned 0 but produced no report at $reportPath." -ForegroundColor Red
     Write-Host "  This usually means the include mask matched no files in the solution." -ForegroundColor Yellow
     Write-Host "  Bypass with: git commit --no-verify" -ForegroundColor Yellow
@@ -411,11 +355,9 @@ $stagedFiles | ForEach-Object { [void]$stagedSet.Add(($_ -replace '\\', '/')) }
 try {
     $sarif = Get-Content $reportPath -Raw | ConvertFrom-Json
 } catch {
-    Remove-Report
     Write-Host "pre-commit: failed to parse SARIF report at ${reportPath}: $($_.Exception.Message)" -ForegroundColor Red
     exit 1
 }
-Remove-Report
 
 # Normalize IgnoredRules: trim, drop empties, and split on commas in case a
 # single comma-separated string was passed (e.g., `-IgnoredRules "IDE0005, CA1822"`).
@@ -487,7 +429,6 @@ $failures = @($results | Where-Object {
     })
 
 if ($failures.Count -eq 0) {
-    Restore-WorkingTree
     Write-Host "pre-commit: no blocking issues in staged files. ✔" -ForegroundColor Green
     exit 0
 }
@@ -498,19 +439,20 @@ Write-Host ""
 
 $failures | Sort-Object { $_.locations[0].physicalLocation.artifactLocation.uri } | ForEach-Object {
     $loc = $_.locations[0].physicalLocation
-    $file = $loc.artifactLocation.uri
+    $file = Normalize-SarifUri $loc.artifactLocation.uri
     $line = $loc.region.startLine
     "  {0}:{1}  [{2}]  {3}" -f $file, $line, $_.ruleId, $_.message.text
 } | Write-Host
 
 Write-Host ""
 Write-Host "Fix the issues above and re-stage, or bypass with: git commit --no-verify" -ForegroundColor Yellow
-Restore-WorkingTree
 exit 1
 }
 finally {
-    if ($script:reportPath -and (Test-Path $script:reportPath)) {
-        Remove-Item $script:reportPath -Force -ErrorAction SilentlyContinue
+    Set-Location -LiteralPath $source
+    foreach ($name in $savedEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $savedEnv[$name])
     }
-    Restore-WorkingTree
+    if (Test-Path -LiteralPath $reportPath) { Remove-Item -LiteralPath $reportPath -Force }
+    if (Test-Path -LiteralPath $snapshot) { Remove-Item -LiteralPath $snapshot -Force -Recurse }
 }

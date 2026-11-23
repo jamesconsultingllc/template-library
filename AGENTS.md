@@ -306,6 +306,9 @@ The template ships the same pipeline as `jamesconsultingllc/james-consulting-cor
 | `scripts/find-solution.sh` | Finds the single `*.sln`/`*.slnx` under `src/` or the root (override with the `SOLUTION` repository variable) |
 | `scripts/setup-hooks.ps1`, `.githooks/pre-commit` | Runs the same InspectCode check before each commit; run `pwsh scripts/setup-hooks.ps1` once per clone |
 
+The pre-commit hook inspects a temporary local copy of the Git index. Unstaged
+edits and untracked files stay in place even if inspection is interrupted.
+
 **Rules**
 
 - Keep the workflow file name `ci.yml`: NuGet Trusted Publishing matches on it.
