@@ -52,7 +52,9 @@ jobs:
 
       - name: Locate solution
         shell: bash
-        run: echo "SOLUTION=$(bash scripts/find-solution.sh --optional)" >> "$GITHUB_ENV"
+        run: |
+          sol="$(bash scripts/find-solution.sh --optional)"
+          echo "SOLUTION=$sol" >> "$GITHUB_ENV"
 
       # Determine changed .cs files FIRST so we can short-circuit the
       # rest of the job when a PR only touches non-.cs paths

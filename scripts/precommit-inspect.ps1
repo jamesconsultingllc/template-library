@@ -237,8 +237,26 @@ Write-Host "pre-commit: inspecting $($stagedFiles.Count) staged .cs file(s)..." 
 # previously-stashed work and corrupt their tree.
 $preStashSha = (& git rev-parse --verify --quiet refs/stash 2>$null)
 & git stash push --keep-index --include-untracked --quiet -m 'precommit-inspect: working-tree snapshot' 2>$null | Out-Null
+# Capture the exit code before the next git call overwrites $LASTEXITCODE.
+$stashExit = $LASTEXITCODE
 $postStashSha = (& git rev-parse --verify --quiet refs/stash 2>$null)
 $stashed = ($postStashSha -and ($postStashSha -ne $preStashSha))
+if ($stashExit -ne 0) {
+    # A failed stash (for example on a branch with no commits yet) means the
+    # working tree may not match the index, so inspecting it could judge code
+    # that isn't being committed. Put back anything the failed stash did take,
+    # then skip: the hook is best-effort and CI still inspects the PR.
+    if ($stashed) {
+        & git stash pop --quiet 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "pre-commit: 'git stash pop' failed — your unstaged changes are still in the stash."
+            Write-Warning "  Recover with: git stash list ; git stash pop"
+        }
+    }
+    Write-Warning "pre-commit: 'git stash push' failed (exit $stashExit); skipping inspection."
+    Write-Warning "  Bypass in an emergency with: git commit --no-verify"
+    exit 0
+}
 
 $reportPath = Join-Path ([IO.Path]::GetTempPath()) "precommit-inspect-$([Guid]::NewGuid()).sarif"
 # Mirror to $script: so Remove-Report (which references $script:reportPath) can
@@ -261,6 +279,13 @@ function Restore-WorkingTree {
     }
 }
 $script:stashed = $stashed
+
+# Everything from here on runs with the developer's unstaged work stashed.
+# The explicit Restore-WorkingTree / Remove-Report calls before each `exit`
+# handle the expected paths; this try/finally also restores the stash when a
+# terminating error or an interrupted inspection (Ctrl+C) ends the script
+# early. Restore-WorkingTree is idempotent, so running it twice is safe.
+try {
 
 # --include uses file-name wildcards; we use **/<leaf> so patterns match the
 # solution layout. The mask is semicolon-delimited and InspectCode interprets
@@ -470,3 +495,10 @@ Write-Host ""
 Write-Host "Fix the issues above and re-stage, or bypass with: git commit --no-verify" -ForegroundColor Yellow
 Restore-WorkingTree
 exit 1
+}
+finally {
+    if ($script:reportPath -and (Test-Path $script:reportPath)) {
+        Remove-Item $script:reportPath -Force -ErrorAction SilentlyContinue
+    }
+    Restore-WorkingTree
+}

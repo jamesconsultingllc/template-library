@@ -6,7 +6,7 @@ name: CI
 #
 #   - Push to any tracked branch / PR / workflow_dispatch -> build-test only
 #   - Push to release/**                                  -> build-test + publish-rc
-#                                                            (version.json must be '<major>.<minor>.<patch>-rc')
+#                                                            (version.json must be '<major>.<minor>.<patch>-rc.{height}')
 #   - Push tag v*                                         -> build-test + publish-stable
 #                                                            (tag must equal nbgv's version AND the commit
 #                                                             must be reachable from $STABLE_BRANCH)
@@ -55,7 +55,6 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
-      actions: write   # actions/upload-artifact@v4 uses the Actions API to create artifact records.
     env:
       # Sonar runs only where SONAR_TOKEN is available (not fork PRs).
       SONAR_TOKEN_SET: ${{ secrets.SONAR_TOKEN != '' && 'true' || 'false' }}
@@ -79,7 +78,9 @@ jobs:
             11.0.x
 
       - name: Locate solution
-        run: echo "SOLUTION=$(bash scripts/find-solution.sh --optional)" >> "$GITHUB_ENV"
+        run: |
+          sol="$(bash scripts/find-solution.sh --optional)"
+          echo "SOLUTION=$sol" >> "$GITHUB_ENV"
 
       - name: Setup Java (Sonar scanner requires JRE)
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
@@ -132,14 +133,30 @@ jobs:
 
       - name: Pack (preview, for artifact only)
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' }}
-        # CI suffix prevents accidental consumption of an unpublished build.
+        # The CI marker keeps an unpublished build from sharing a version with a
+        # real release. NBGV sets PackageVersion itself (VersionSuffix is
+        # ignored), so pass an explicit PackageVersion: a global property that
+        # NBGV's targets can't override. Existing prerelease identifiers are
+        # kept: 1.2.0-alpha.5 -> 1.2.0-alpha.5.ci.N, 1.2.0 -> 1.2.0-ci.N.
         # publish-rc / publish-stable below produce the real signed packages.
         run: |
+          dotnet tool restore
+          base="$(dotnet nbgv get-version -v NuGetPackageVersion)"
+          if [ -z "$base" ]; then
+            echo "::error::nbgv returned empty NuGetPackageVersion"
+            exit 1
+          fi
+          base="${base%%+*}"
+          case "$base" in
+            *-*) version="$base.ci.${{ github.run_number }}" ;;
+            *)   version="$base-ci.${{ github.run_number }}" ;;
+          esac
+          echo "Packing preview $version"
           dotnet pack "$SOLUTION" \
             --configuration Release \
             --no-build \
             --output ./artifacts \
-            -p:VersionSuffix="ci.${{ github.run_number }}"
+            -p:PackageVersion="$version"
 
       - name: Upload nupkg artifact
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' }}
@@ -165,14 +182,13 @@ jobs:
   publish-rc:
     name: Sign & Publish RC
     needs: build-test
-    if: startsWith(github.ref, 'refs/heads/release/')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
     runs-on: windows-latest  # Trusted Signing CLI calls Windows-only APIs.
     environment: release
 
     permissions:
       id-token: write   # Required for OIDC (azure/login + NuGet/login)
       contents: read
-      actions: write    # actions/upload-artifact@v4 uses the Actions API to create artifact records.
 
     defaults:
       run:
@@ -192,7 +208,9 @@ jobs:
             11.0.x
 
       - name: Locate solution
-        run: echo "SOLUTION=$(bash scripts/find-solution.sh)" >> "$GITHUB_ENV"
+        run: |
+          sol="$(bash scripts/find-solution.sh)"
+          echo "SOLUTION=$sol" >> "$GITHUB_ENV"
 
       - name: Restore tools
         run: dotnet tool restore
@@ -206,8 +224,10 @@ jobs:
             echo "::error::nbgv returned empty NuGetPackageVersion"
             exit 1
           fi
-          if [[ ! "$VERSION" =~ -rc(\.[0-9]+)?$ ]]; then
-            echo "::error::Expected RC version on release/* branch but got '$VERSION'. Is version.json set to '<MAJOR>.<MINOR>.<PATCH>-rc'?"
+          # A numbered RC is required: with a bare '-rc' every push computes the
+          # same version, and --skip-duplicate would silently keep the old package.
+          if [[ ! "$VERSION" =~ -rc\.[0-9]+$ ]]; then
+            echo "::error::Expected a numbered RC version on release/* branch but got '$VERSION'. Set version.json to '<MAJOR>.<MINOR>.<PATCH>-rc.{height}'."
             exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -294,14 +314,13 @@ jobs:
   publish-stable:
     name: Sign & Publish Stable
     needs: build-test
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     environment: release
 
     permissions:
       id-token: write
       contents: write  # Required by softprops/action-gh-release. RC job does not get this.
-      actions: write   # actions/upload-artifact@v4 uses the Actions API to create artifact records.
 
     defaults:
       run:
@@ -321,7 +340,9 @@ jobs:
             11.0.x
 
       - name: Locate solution
-        run: echo "SOLUTION=$(bash scripts/find-solution.sh)" >> "$GITHUB_ENV"
+        run: |
+          sol="$(bash scripts/find-solution.sh)"
+          echo "SOLUTION=$sol" >> "$GITHUB_ENV"
 
       - name: Restore tools
         run: dotnet tool restore

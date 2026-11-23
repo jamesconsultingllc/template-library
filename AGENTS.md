@@ -317,8 +317,10 @@ The template ships the same pipeline as `jamesconsultingllc/james-consulting-cor
 
 **Releasing**
 
-1. Branch `release/x.y.z` from `develop` and set `version.json` to `x.y.z-rc`.
-   Each push publishes a signed `x.y.z-rc.N` package to nuget.org.
+1. Branch `release/x.y.z` from `develop` and set `version.json` to
+   `x.y.z-rc.{height}`. Each push publishes a signed `x.y.z-rc.N` package to
+   nuget.org; CI refuses a bare `-rc`, which would give every push the same
+   version.
 2. Merge to `main` with `version.json` set to `x.y.z`, then tag `vx.y.z` on
    `main`. CI checks the tag equals nbgv's version and is on `main`, then
    publishes the signed package and creates a GitHub Release.

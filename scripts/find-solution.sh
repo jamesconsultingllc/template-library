@@ -28,13 +28,24 @@ fi
 
 for dir in src .; do
   [ -d "$dir" ] || continue
-  mapfile -t found < <(find "$dir" -maxdepth 1 -type f \( -name '*.sln' -o -name '*.slnx' \) | sort)
-  if [ "${#found[@]}" -eq 1 ]; then
-    printf '%s\n' "${found[0]#./}"
+  # A plain read loop rather than mapfile: macOS runners ship Bash 3.2.
+  count=0
+  first=''
+  names=''
+  while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    count=$((count + 1))
+    [ "$count" -eq 1 ] && first="$path"
+    names="$names ${path#./}"
+  done <<EOF_LIST
+$(find "$dir" -maxdepth 1 -type f \( -name '*.sln' -o -name '*.slnx' \) | sort)
+EOF_LIST
+  if [ "$count" -eq 1 ]; then
+    printf '%s\n' "${first#./}"
     exit 0
   fi
-  if [ "${#found[@]}" -gt 1 ]; then
-    echo "::error::More than one solution file in '$dir': ${found[*]}. Set the SOLUTION repository variable." >&2
+  if [ "$count" -gt 1 ]; then
+    echo "::error::More than one solution file in '$dir':$names. Set the SOLUTION repository variable." >&2
     exit 1
   fi
 done
