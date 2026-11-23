@@ -318,8 +318,10 @@ edits and untracked files stay in place even if inspection is interrupted.
   `<IsPackable>false</IsPackable>` on test, benchmark and sample projects.
 - Pin every action to a commit SHA, with the version in a comment.
 - The Linux PR job checks changed-line coverage independently of Sonar. The
-  self-hosted Linux runner needs Python 3.11+ with `venv` and pip; the job
+  self-hosted Linux runner needs Python 3.10+ with `venv` and pip; the job
   installs `diff-cover` in a temporary environment rather than globally.
+- The Linux inspection job installs PowerShell as a job-local .NET tool when
+  `pwsh` is not already on the runner's PATH.
 
 **Releasing**
 
