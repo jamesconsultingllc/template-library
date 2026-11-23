@@ -99,6 +99,29 @@ jobs:
         with:
           fetch-depth: 0  # NBGV + Sonar both need full history
 
+      - name: Use writable tool caches on self-hosted runners
+        # setup-dotnet otherwise installs into /usr/share/dotnet or
+        # C:\Program Files\dotnet, which the runner account can't write.
+        # The caches persist between jobs, so .NET downloads once per machine.
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            base="$(cygpath -u "$LOCALAPPDATA")/jamesconsulting-ci"
+          else
+            base="$HOME/.local/share/jamesconsulting-ci"
+          fi
+          mkdir -p "$base/dotnet" "$base/toolcache"
+          dotnet_dir="$base/dotnet"
+          tool_dir="$base/toolcache"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            dotnet_dir="$(cygpath -w "$dotnet_dir")"
+            tool_dir="$(cygpath -w "$tool_dir")"
+          fi
+          echo "DOTNET_INSTALL_DIR=$dotnet_dir" >> "$GITHUB_ENV"
+          echo "AGENT_TOOLSDIRECTORY=$tool_dir" >> "$GITHUB_ENV"
+
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
