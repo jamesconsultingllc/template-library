@@ -76,6 +76,19 @@ print(branch)
 }
 export -f git gh
 
+if bash "$setup" example other; then
+  echo 'Expected mismatched repository arguments to fail.' >&2
+  exit 1
+fi
+[[ "$(cat "$fixture/git.log")" == 'remote get-url origin' ]]
+[[ ! -s "$fixture/gh.log" ]]
+if bash "$setup" other template; then
+  echo 'Expected mismatched owner arguments to fail.' >&2
+  exit 1
+fi
+[[ "$(wc -l < "$fixture/git.log")" == 2 ]]
+[[ ! -s "$fixture/gh.log" ]]
+
 bash "$setup"
 grep -q '^branch develop refs/remotes/origin/main$' "$fixture/git.log"
 grep -q '^push origin refs/heads/develop:refs/heads/develop$' "$fixture/git.log"
@@ -83,7 +96,7 @@ grep -q '^repo edit example/template --default-branch develop$' "$fixture/gh.log
 [[ "$(grep -c 'api --method POST' "$fixture/gh.log")" == 2 ]]
 
 export develop_exists=true
-bash "$setup" example template
+bash "$setup" EXAMPLE TEMPLATE
 [[ "$(grep -c 'api --method POST' "$fixture/gh.log")" == 2 ]]
 [[ "$(grep -c 'api --method PUT' "$fixture/gh.log")" == 2 ]]
 [[ "$(grep -c '^branch develop' "$fixture/git.log")" == 1 ]]

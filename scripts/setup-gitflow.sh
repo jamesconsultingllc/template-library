@@ -25,8 +25,10 @@ else
 fi
 repo="${repo%.git}"
 if [[ $# == 2 ]]; then
-  owner="$1"
-  repo="$2"
+  if [[ "${1,,}" != "${owner,,}" || "${2,,}" != "${repo,,}" ]]; then
+    echo "OWNER and REPO must match origin." >&2
+    exit 1
+  fi
 fi
 if [[ ! "$owner" =~ ^[A-Za-z0-9_.-]+$ || ! "$repo" =~ ^[A-Za-z0-9_.-]+$ ]]; then
   echo "Invalid owner or repository name." >&2
