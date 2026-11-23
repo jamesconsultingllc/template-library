@@ -36,7 +36,13 @@ env:
 jobs:
   inspect:
     name: JetBrains InspectCode
-    runs-on: ubuntu-latest
+    # Self-hosted Linux when SELF_HOSTED_RUNNERS is 'true' and the PR comes
+    # from this repository; fork PRs always run on GitHub-hosted runners.
+    runs-on: ${{ fromJSON(
+      vars.SELF_HOSTED_RUNNERS == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && '["self-hosted","Linux","X64"]'
+      || '"ubuntu-latest"') }}
     steps:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4

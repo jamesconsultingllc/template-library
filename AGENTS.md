@@ -337,6 +337,7 @@ The template ships the same pipeline as `jamesconsultingllc/james-consulting-cor
 | `TRUSTED_SIGNING_ENDPOINT`, `TRUSTED_SIGNING_ACCOUNT`, `TRUSTED_SIGNING_PROFILE` variables (optional `SIGN_TOOL_VERSION`) | Repository or environment variables |
 | Trusted Publishing policy for this repo and `ci.yml`, and the `NUGET_USER` secret (the nuget.org user who created the policy) | nuget.org account settings |
 | Optional: `SONAR_TOKEN` secret, `SONAR_PROJECT_KEY` and `SONAR_ORG` variables | Repository settings |
+| Optional: `SELF_HOSTED_RUNNERS` = `true` to build, test and inspect on the org's self-hosted runners (labels `self-hosted, Linux, X64`; `self-hosted, macOS`; `self-hosted, Windows, X64`). The repo must be allowed in the runner group, and the Windows runner account needs Git for Windows on PATH. Fork PRs and publishing always use GitHub-hosted runners | Repository variables; runner group settings |
 | Optional: `SOLUTION` variable when the repo has more than one solution; `STABLE_BRANCH` when the stable branch isn't `main` | Repository variables |
 
 ---

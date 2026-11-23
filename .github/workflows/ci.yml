@@ -11,6 +11,11 @@ name: CI
 #                                                            (tag must equal nbgv's version AND the commit
 #                                                             must be reachable from $STABLE_BRANCH)
 #
+# Runners: build-test uses self-hosted machines when the SELF_HOSTED_RUNNERS
+# repository variable is 'true' (same-repository code only), GitHub-hosted
+# otherwise. Publishing always runs on clean GitHub-hosted runners so signed
+# releases never come from a long-lived machine.
+#
 # The solution is found by scripts/find-solution.sh (single *.sln/*.slnx under
 # src/ or the repo root), or set explicitly with the SOLUTION repository
 # variable. Every packable project in the solution is packed and published;
@@ -46,25 +51,48 @@ jobs:
   # Sonar, packing and artifact upload run on the Linux leg only.
   # ─────────────────────────────────────────────────────────────────────────
   build-test:
-    name: Build, Test, Analyze (${{ matrix.os }})
+    name: Build, Test, Analyze (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        # Self-hosted runners when the SELF_HOSTED_RUNNERS repository variable
+        # is 'true' and the code comes from this repository (never fork PRs,
+        # which must not run on our machines). Otherwise GitHub-hosted.
+        # The labels are subsets of the org's runners (Linux on OrbStack, Intel
+        # Mac, Windows build box), the same machines the Anonymize engine uses.
+        include: ${{ fromJSON(
+          vars.SELF_HOSTED_RUNNERS == 'true'
+          && (github.event_name != 'pull_request'
+            || github.event.pull_request.head.repo.full_name == github.repository)
+          && '[{"name":"linux","primary":true,"os":["self-hosted","Linux","X64"]},{"name":"macos","primary":false,"os":["self-hosted","macOS"]},{"name":"windows","primary":false,"os":["self-hosted","Windows","X64"]}]'
+          || '[{"name":"linux","primary":true,"os":"ubuntu-latest"},{"name":"macos","primary":false,"os":"macos-latest"},{"name":"windows","primary":false,"os":"windows-latest"}]') }}
     permissions:
       contents: read
       pull-requests: read
     env:
       # Sonar runs only where SONAR_TOKEN is available (not fork PRs).
       SONAR_TOKEN_SET: ${{ secrets.SONAR_TOKEN != '' && 'true' || 'false' }}
-      PRIMARY: ${{ matrix.os == 'ubuntu-latest' && 'true' || 'false' }}
+      PRIMARY: ${{ matrix.primary && 'true' || 'false' }}
 
     defaults:
       run:
         shell: bash
 
     steps:
+      - name: Verify Git and Bash on self-hosted Windows
+        # Every step runs under bash, so the runner account needs Git for
+        # Windows (git + bash) on PATH. Fail early with a clear message.
+        if: runner.os == 'Windows' && runner.environment == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($tool in 'git', 'bash') {
+            if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) {
+              throw "Install $tool (Git for Windows) for the runner account and restart the runner service."
+            }
+          }
+
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
