@@ -76,6 +76,7 @@ jobs:
       # Sonar runs only where SONAR_TOKEN is available (not fork PRs).
       SONAR_TOKEN_SET: ${{ secrets.SONAR_TOKEN != '' && 'true' || 'false' }}
       PRIMARY: ${{ matrix.primary && 'true' || 'false' }}
+      TEST_RESULTS: TestResults/${{ github.run_id }}-${{ github.run_attempt }}
 
     defaults:
       run:
@@ -175,8 +176,22 @@ jobs:
             --configuration Release \
             --no-build \
             --logger "trx" \
+            --results-directory "$TEST_RESULTS" \
             --collect:"XPlat Code Coverage" \
-            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover
+            -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=opencover,cobertura
+
+      - name: Require 90% coverage of changed library lines
+        if: github.event_name == 'pull_request' && matrix.primary
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          venv="$(mktemp -d "$RUNNER_TEMP/pr-coverage.XXXXXXXX")"
+          trap 'rm -rf -- "$venv"' EXIT
+          python3 -m venv "$venv"
+          export PATH="$venv/bin:$PATH"
+          python -m pip install --disable-pip-version-check -r scripts/coverage-requirements.txt
+          bash scripts/tests/pr-coverage.sh
+          bash scripts/check-pr-coverage.sh "$PR_BASE" "$TEST_RESULTS"
 
       - name: End Sonar analysis
         if: ${{ env.SOLUTION != '' && env.PRIMARY == 'true' && vars.SONAR_PROJECT_KEY != '' && env.SONAR_TOKEN_SET == 'true' }}
@@ -225,7 +240,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: test-results-${{ matrix.name }}-${{ github.run_number }}
-          path: '**/TestResults/**/*.trx'
+          path: ${{ env.TEST_RESULTS }}/**/*.trx
           if-no-files-found: ignore
           retention-days: 7
 

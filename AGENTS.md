@@ -314,6 +314,9 @@ The template ships the same pipeline as `jamesconsultingllc/james-consulting-cor
 - CI packs every packable project in the solution. Set
   `<IsPackable>false</IsPackable>` on test, benchmark and sample projects.
 - Pin every action to a commit SHA, with the version in a comment.
+- The Linux PR job checks changed-line coverage independently of Sonar. The
+  self-hosted Linux runner needs Python 3.11+ with `venv` and pip; the job
+  installs `diff-cover` in a temporary environment rather than globally.
 
 **Releasing**
 

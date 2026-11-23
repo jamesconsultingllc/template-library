@@ -68,7 +68,7 @@ Optional packages are explicitly marked as _(Optional)_ in the tables below.
 |---------|---------|
 | `xunit.v3` | Unit test framework; plain `Assert` for all assertions |
 | `xunit.runner.visualstudio` + `Microsoft.NET.Test.Sdk` | Runs tests under `dotnet test` and in Rider / Visual Studio |
-| `coverlet.collector` | Coverage (`--collect:"XPlat Code Coverage"`, opencover format in CI) |
+| `coverlet.collector` | Coverage (`--collect:"XPlat Code Coverage"`); CI emits OpenCover for Sonar and Cobertura for the PR coverage check |
 | `NSubstitute` + `NSubstitute.Analyzers.CSharp` | Mocking, with analyzers that catch misuse at build time |
 | `Bogus` | Realistic test data generation |
 | `Reqnroll` + `Reqnroll.xunit.v3` | _(Optional)_ BDD / Gherkin `.feature` file runner — see [Testing Methodology Override](#testing-methodology-override) |
@@ -671,7 +671,7 @@ These sections from the shared AGENTS.md are **application-level concerns** — 
 - [ ] XML docs on ALL public types, methods, properties
 - [ ] Unit tests cover all public API surface (TDD — failing test first)
 - [ ] BDD `.feature` files written before implementation _(optional for libraries — see Testing Methodology Override)_
-- [ ] 90%+ test coverage on new code (enforced in CI)
+- [ ] At least 90% of changed, instrumented library lines are covered across the test targets. The Linux PR check enforces this without Sonar, excludes `tests/`, and fails if changed library C# files have no coverage report.
 - [ ] `TreatWarningsAsErrors` enabled
 - [ ] Deterministic builds enabled for CI
 - [ ] README includes usage examples, telemetry registration, and error code reference
