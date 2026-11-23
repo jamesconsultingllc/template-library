@@ -166,7 +166,7 @@ function Ensure-Jb {
     } else {
         Join-Path $HOME '.dotnet/tools'
     }
-    $jbBin = Join-Path $toolsDir (if ($IsWindows) { 'jb.exe' } else { 'jb' })
+    $jbBin = Join-Path $toolsDir $(if ($IsWindows) { 'jb.exe' } else { 'jb' })
     if (Test-Path $jbBin) {
         $env:PATH = "$toolsDir$([IO.Path]::PathSeparator)$env:PATH"
         if (Get-Command jb -ErrorAction SilentlyContinue) {
