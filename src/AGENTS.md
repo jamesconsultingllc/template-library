@@ -21,7 +21,35 @@ The consuming application owns all configuration. The library provides the build
 
 ---
 
-## Required Packages
+## Testing Methodology Override
+
+> **Overrides the ["BDD/TDD First" rule](../AGENTS.md#development-methodology-bddtdd-first)** for libraries.
+>
+> **TDD is required. BDD (Gherkin / `.feature` files) is OPTIONAL for libraries.**
+
+Libraries don't have user-facing behavior stories — they have APIs and contracts. A
+well-named xUnit test (`Parse_WithCorruptedContent_ReturnsError`) communicates intent
+just as clearly as a Gherkin scenario, with less ceremony.
+
+**When to use BDD in a library** (still encouraged but not required):
+
+- Multi-step workflows where the **sequence** is the contract (parsing pipelines, state machines)
+- Behavior shared across multiple consumer types where a non-developer stakeholder reviews scenarios
+- Snapshot/golden-file workflows that benefit from human-readable Given/When/Then framing
+
+**When to skip BDD:**
+
+- Pure utility libraries (extension methods, mappers, validators)
+- Single-method APIs with obvious inputs/outputs
+- Internal infrastructure libraries with no external stakeholder
+
+If skipped, drop both the `Reqnroll` and `Reqnroll.xUnit` package references and the `.feature` files from the project structure below.
+
+---
+
+## Packages
+
+Optional packages are explicitly marked as _(Optional)_ in the tables below.
 
 ### Core
 
@@ -42,7 +70,7 @@ The consuming application owns all configuration. The library provides the build
 | `FluentAssertions` | Readable assertion syntax |
 | `NSubstitute` | Mocking framework |
 | `Bogus` | Realistic test data generation |
-| `Reqnroll` + `Reqnroll.xUnit` | BDD / Gherkin `.feature` file runner |
+| `Reqnroll` + `Reqnroll.xUnit` | _(Optional)_ BDD / Gherkin `.feature` file runner — see [Testing Methodology Override](#testing-methodology-override) |
 | `Verify.Xunit` | Snapshot testing for complex outputs |
 | `NetArchTest.Rules` | Enforce architecture rules |
 | `Microsoft.Extensions.Logging.Testing` | `FakeLogger<T>` for asserting log output |
@@ -84,7 +112,7 @@ tests/
 │   └── Features/
 │       ├── Parsing/
 │       │   ├── DocumentParserTests.cs
-│       │   └── Parsing.feature
+│       │   └── Parsing.feature           # Optional — BDD only when behavior story adds value
 │       └── Validation/
 │           └── RuleEngineTests.cs
 ├── MyLib.ArchTests/
@@ -592,7 +620,8 @@ These sections from the shared AGENTS.md are **application-level concerns** — 
 - [ ] `AddMyLib()` extension method for DI registration
 - [ ] Architecture tests verify no ASP.NET Core / hosting dependency
 - [ ] XML docs on ALL public types, methods, properties
-- [ ] BDD `.feature` files written before implementation
+- [ ] Unit tests cover all public API surface (TDD — failing test first)
+- [ ] BDD `.feature` files written before implementation _(optional for libraries — see Testing Methodology Override)_
 - [ ] 90%+ test coverage on new code (enforced in CI)
 - [ ] `TreatWarningsAsErrors` enabled
 - [ ] Deterministic builds enabled for CI
