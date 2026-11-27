@@ -57,8 +57,23 @@ fi
 gh repo edit "$repository" --default-branch develop
 echo "Set $repository default branch to develop."
 
-rulesets="$(gh api "repos/$repository/rulesets?includes_parents=false" --paginate \
-  --jq '.[] | [.id, .name] | @tsv')"
+errors="$(mktemp)"
+trap 'rm -f -- "$errors"' EXIT
+if ! rulesets="$(gh api "repos/$repository/rulesets?includes_parents=false" --paginate \
+  --jq '.[] | [.id, .name] | @tsv' 2> "$errors")"; then
+  # GitHub offers rulesets (and classic branch protection) on private
+  # repositories only with GitHub Pro, Team or Enterprise. On the Free plan the
+  # API refuses with this message; any other failure, such as missing admin
+  # permission, still fails setup.
+  if grep -q 'Upgrade to GitHub Pro' "$errors"; then
+    echo "WARNING: $repository is private on GitHub Free, which has no rulesets or branch protection." >&2
+    echo "WARNING: main and develop are NOT protected. GitFlow is enforced by convention only (see AGENTS.md)." >&2
+    echo "WARNING: Re-run this script after upgrading the plan or making the repository public." >&2
+    exit 0
+  fi
+  cat "$errors" >&2
+  exit 1
+fi
 for branch in main develop; do
   name="gitflow-$branch"
   ruleset_id=""
