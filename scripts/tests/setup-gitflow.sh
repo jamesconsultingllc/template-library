@@ -67,6 +67,10 @@ print(branch)
     fi
   else
     [[ "$1" == 'repos/example/template/rulesets?includes_parents=false' ]] || return 1
+    if [[ -n "${mock_list_error:-}" ]]; then
+      printf '{"message":"%s","status":"403"}gh: %s (HTTP 403)\n' "$mock_list_error" "$mock_list_error" >&2
+      return 1
+    fi
     for branch in main develop; do
       if [[ -f "$fixture/$branch" ]]; then
         printf '%s\tgitflow-%s\n' "$(cat "$fixture/$branch")" "$branch"
@@ -131,6 +135,22 @@ if bash "$setup" example template; then
   exit 1
 fi
 export main_exists=true
+
+# A private repository on GitHub Free: rulesets are refused, setup warns and succeeds.
+writes="$(grep -c 'api --method' "$fixture/gh.log")"
+export mock_list_error='Upgrade to GitHub Pro or make this repository public to enable this feature.'
+bash "$setup" example template 2> "$fixture/stderr"
+grep -q 'NOT protected' "$fixture/stderr"
+[[ "$(grep -c 'api --method' "$fixture/gh.log")" == "$writes" ]]
+# Any other refusal, such as missing admin permission, still fails.
+export mock_list_error='Resource not accessible by integration'
+if bash "$setup" example template 2> "$fixture/stderr"; then
+  echo 'Expected a permission failure to fail setup.' >&2
+  exit 1
+fi
+grep -q 'Resource not accessible' "$fixture/stderr"
+unset mock_list_error
+
 export mock_failure=api
 if bash "$setup" example template; then
   echo 'Expected GitHub API failure to fail setup.' >&2

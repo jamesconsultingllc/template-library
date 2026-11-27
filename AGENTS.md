@@ -282,7 +282,16 @@ All code must follow **OWASP WSTG v4.2** and address **OWASP Top 10:2025**.
 
 ## GitFlow Branching
 
-**Always create feature branches from `develop`, never from `main`.**
+**Every library created from this template uses GitFlow.** This repository,
+`template-library`, does not. Its changes branch from `main` and merge back to `main`.
+
+Before a new library's first pull request, run `bash scripts/setup-gitflow.sh`
+(see "One-time setup per repository" below). It creates `develop` and protects
+`main` and `develop`. If `develop` is missing, run the script; never open a
+feature PR against `main` instead.
+
+**Always create feature branches from `develop`, never from `main`.** Only
+`release/*` and `hotfix/*` branches merge to `main`.
 
 | Branch Type | Create From | Merge To | Pattern |
 |-------------|-------------|----------|---------|
@@ -340,6 +349,8 @@ edits and untracked files stay in place even if inspection is interrupted.
 **One-time setup per repository** (can't be done from code):
 
 After creating a repository from this template, run `bash scripts/setup-gitflow.sh` once from its clone (requires Git, authenticated GitHub CLI and repository administration permission). It creates and pushes `develop` from `main` if missing, makes `develop` the default branch, and creates or updates `gitflow-main` and `gitflow-develop` rulesets requiring PRs and the four CI checks while blocking force pushes and deletion. Re-running is safe; it leaves existing branches unchanged. Owner and repository are inferred from `origin`, or supplied as `bash scripts/setup-gitflow.sh OWNER REPO`; the arguments must identify that remote. In both modes, the GitHub CLI host is taken from `origin`, including enterprise hosts.
+
+GitHub has no rulesets or branch protection for private repositories on the Free plan. There the script still creates `develop` and makes it the default branch, then warns that `main` and `develop` are unprotected and exits successfully. GitFlow is then followed by convention only. Re-run the script after upgrading the plan or making the repository public to add the rulesets.
 
 | Item | Where |
 |------|-------|

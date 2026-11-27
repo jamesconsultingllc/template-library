@@ -148,7 +148,10 @@ foreach ($name in $gitVars) {
     $value = [Environment]::GetEnvironmentVariable($name)
     if ($null -ne $value) {
         $savedEnv[$name] = $value
-        [Environment]::SetEnvironmentVariable($name, $null)
+        # Remove-Item, not SetEnvironmentVariable($name, $null): PowerShell passes $null to a string parameter
+        # as "", which leaves e.g. GIT_DIR='' set for child git processes ("not a git repository: ''").
+        # Git sets GIT_DIR when it runs a hook in a linked worktree, so this broke real commits there.
+        Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue
     }
 }
 & git clone --quiet --local --shared --no-checkout -- $source $snapshot
@@ -310,6 +313,22 @@ $jbArgs = @(
     '--absolute-paths',
     '--verbosity=WARN'
 )
+
+# On Windows with Visual Studio installed, InspectCode picks Visual Studio's
+# MSBuild, which can't resolve the .NET SDK's workload resolver (MSB4236
+# 'Microsoft.NET.SDK.WorkloadAutoImportPropsLocator'). No project loads and
+# InspectCode reports "No files to inspect were found" (exit 3). Point it at
+# the active .NET SDK's MSBuild instead, as CI on Linux does.
+if ($IsWindows -and (Get-Command dotnet -ErrorAction SilentlyContinue)) {
+    $sdkVersion = (& dotnet --version 2>$null | Select-Object -First 1)
+    $sdkLine = & dotnet --list-sdks 2>$null | Where-Object { $_ -like "$sdkVersion *" } | Select-Object -First 1
+    if ($sdkVersion -and $sdkLine -match '^\S+ \[(.+)\]$') {
+        $sdkMsBuild = Join-Path (Join-Path $Matches[1] $sdkVersion) 'MSBuild.dll'
+        if (Test-Path $sdkMsBuild) {
+            $jbArgs += "--toolset-path=$sdkMsBuild"
+        }
+    }
+}
 
 $sw = [Diagnostics.Stopwatch]::StartNew()
 $invokeArgs = $jb.Prefix + $jbArgs
