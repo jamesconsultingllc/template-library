@@ -282,7 +282,16 @@ All code must follow **OWASP WSTG v4.2** and address **OWASP Top 10:2025**.
 
 ## GitFlow Branching
 
-**Always create feature branches from `develop`, never from `main`.**
+**Every library created from this template uses GitFlow.** This repository,
+`template-library`, does not. Its changes branch from `main` and merge back to `main`.
+
+Before a new library's first pull request, run `bash scripts/setup-gitflow.sh`
+(see "One-time setup per repository" below). It creates `develop` and protects
+`main` and `develop`. If `develop` is missing, run the script; never open a
+feature PR against `main` instead.
+
+**Always create feature branches from `develop`, never from `main`.** Only
+`release/*` and `hotfix/*` branches merge to `main`.
 
 | Branch Type | Create From | Merge To | Pattern |
 |-------------|-------------|----------|---------|
