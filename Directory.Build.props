@@ -18,10 +18,18 @@
          intentionally NOT $(MSBuildProjectName): in a multi-project repository
          every project would otherwise compose a different RepositoryUrl, and
          only one could match the real GitHub repo — SourceLink and nuget.org
-         would generate broken links for the others. -->
+         would generate broken links for the others.
+
+         The folder name is not the repository name in a git worktree or a
+         clone into a differently named folder; set RepositoryName explicitly
+         in that case. -->
     <RepositoryOwner Condition="'$(RepositoryOwner)' == ''">jamesconsultingllc</RepositoryOwner>
-    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == ''">$([System.IO.Path]::GetFileName($(MSBuildThisFileDirectory.TrimEnd('\','/'))))</_RepoRootFolder>
-    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == 'src' or '$(_RepoRootFolder)' == 'source'">$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName($(MSBuildThisFileDirectory.TrimEnd('\','/'))))))</_RepoRootFolder>
+    <!-- GetDirectoryName drops the trailing separator of MSBuildThisFileDirectory.
+         (MSBuildThisFileDirectory.TrimEnd('\','/') fails to evaluate on SDK 10
+         and 11 with MSB4184.) -->
+    <_RepoRootDir Condition="'$(_RepoRootDir)' == ''">$([System.IO.Path]::GetDirectoryName($(MSBuildThisFileDirectory)))</_RepoRootDir>
+    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == ''">$([System.IO.Path]::GetFileName($(_RepoRootDir)))</_RepoRootFolder>
+    <_RepoRootFolder Condition="'$(_RepoRootFolder)' == 'src' or '$(_RepoRootFolder)' == 'source'">$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName($(_RepoRootDir)))))</_RepoRootFolder>
     <RepositoryName  Condition="'$(RepositoryName)'  == ''">$(_RepoRootFolder)</RepositoryName>
     <RepositoryType  Condition="'$(RepositoryType)'  == ''">git</RepositoryType>
     <RepositoryUrl   Condition="'$(RepositoryUrl)'   == ''">https://github.com/$(RepositoryOwner)/$(RepositoryName)</RepositoryUrl>
@@ -70,7 +78,8 @@
          can still restore. version.json ships in this repo, so the package is active by default. -->
     <PackageReference Include="Nerdbank.GitVersioning" Version="3.10.94" PrivateAssets="all"
                       Condition="Exists('$(MSBuildThisFileDirectory)version.json')" />
-    <!-- SourceLink for debugging into NuGet packages from GitHub. -->
-    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="all" />
+    <!-- SourceLink for debugging into NuGet packages from GitHub. Not 8.0.0: it pulls
+         Microsoft.Build.Tasks.Git 8.0.0 (GHSA-23fw-v26w-5fgq), which fails restore with NU1902. -->
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="11.0.100" PrivateAssets="all" />
   </ItemGroup>
 </Project>
