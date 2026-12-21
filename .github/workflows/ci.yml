@@ -253,7 +253,7 @@ jobs:
     name: Sign & Publish RC
     needs: build-test
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
-    runs-on: windows-latest  # Trusted Signing CLI calls Windows-only APIs.
+    runs-on: [self-hosted, Windows, X64]  # Trusted Signing CLI calls Windows-only APIs.
     environment: release
 
     permissions:
@@ -265,10 +265,46 @@ jobs:
         shell: bash
 
     steps:
+      - name: Verify Git and Bash on self-hosted Windows
+        # Every step runs under bash, so the runner account needs Git for
+        # Windows (git + bash) on PATH. Fail early with a clear message.
+        if: runner.os == 'Windows' && runner.environment == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($tool in 'git', 'bash') {
+            if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) {
+              throw "Install $tool (Git for Windows) for the runner account and restart the runner service."
+            }
+          }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Use writable tool caches on self-hosted runners
+        # setup-dotnet otherwise installs into /usr/share/dotnet or
+        # C:\Program Files\dotnet, which the runner account can't write.
+        # The caches persist between jobs, so .NET downloads once per machine.
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            base="$(cygpath -u "$LOCALAPPDATA")/jamesconsulting-ci"
+          else
+            base="$HOME/.local/share/jamesconsulting-ci"
+          fi
+          mkdir -p "$base/dotnet" "$base/toolcache"
+          dotnet_dir="$base/dotnet"
+          tool_dir="$base/toolcache"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            dotnet_dir="$(cygpath -w "$dotnet_dir")"
+            tool_dir="$(cygpath -w "$tool_dir")"
+          fi
+          echo "DOTNET_INSTALL_DIR=$dotnet_dir" >> "$GITHUB_ENV"
+          echo "AGENT_TOOLSDIRECTORY=$tool_dir" >> "$GITHUB_ENV"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
@@ -333,12 +369,12 @@ jobs:
 
       - name: Install dotnet sign
         shell: pwsh
-        run: dotnet tool install --global sign --version ${{ vars.SIGN_TOOL_VERSION || '0.9.1-beta.24469.1' }}
+        run: dotnet tool install sign --tool-path "$env:RUNNER_TEMP\sign" --version ${{ vars.SIGN_TOOL_VERSION || '0.9.1-beta.24469.1' }}
 
       - name: Sign nupkg(s)
         shell: pwsh
         run: |
-          sign code trusted-signing `
+          & "$env:RUNNER_TEMP\sign\sign.exe" code trusted-signing `
             --trusted-signing-endpoint "${{ vars.TRUSTED_SIGNING_ENDPOINT }}" `
             --trusted-signing-account "${{ vars.TRUSTED_SIGNING_ACCOUNT }}" `
             --trusted-signing-certificate-profile "${{ vars.TRUSTED_SIGNING_PROFILE }}" `
@@ -386,7 +422,7 @@ jobs:
     name: Sign & Publish Stable
     needs: build-test
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    runs-on: windows-latest
+    runs-on: [self-hosted, Windows, X64]
     environment: release
 
     permissions:
@@ -398,10 +434,46 @@ jobs:
         shell: bash
 
     steps:
+      - name: Verify Git and Bash on self-hosted Windows
+        # Every step runs under bash, so the runner account needs Git for
+        # Windows (git + bash) on PATH. Fail early with a clear message.
+        if: runner.os == 'Windows' && runner.environment == 'self-hosted'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($tool in 'git', 'bash') {
+            if (-not (Get-Command $tool -CommandType Application -ErrorAction SilentlyContinue)) {
+              throw "Install $tool (Git for Windows) for the runner account and restart the runner service."
+            }
+          }
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      - name: Use writable tool caches on self-hosted runners
+        # setup-dotnet otherwise installs into /usr/share/dotnet or
+        # C:\Program Files\dotnet, which the runner account can't write.
+        # The caches persist between jobs, so .NET downloads once per machine.
+        if: runner.environment == 'self-hosted'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            base="$(cygpath -u "$LOCALAPPDATA")/jamesconsulting-ci"
+          else
+            base="$HOME/.local/share/jamesconsulting-ci"
+          fi
+          mkdir -p "$base/dotnet" "$base/toolcache"
+          dotnet_dir="$base/dotnet"
+          tool_dir="$base/toolcache"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            dotnet_dir="$(cygpath -w "$dotnet_dir")"
+            tool_dir="$(cygpath -w "$tool_dir")"
+          fi
+          echo "DOTNET_INSTALL_DIR=$dotnet_dir" >> "$GITHUB_ENV"
+          echo "AGENT_TOOLSDIRECTORY=$tool_dir" >> "$GITHUB_ENV"
 
       - name: Setup .NET
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
@@ -473,12 +545,12 @@ jobs:
 
       - name: Install dotnet sign
         shell: pwsh
-        run: dotnet tool install --global sign --version ${{ vars.SIGN_TOOL_VERSION || '0.9.1-beta.24469.1' }}
+        run: dotnet tool install sign --tool-path "$env:RUNNER_TEMP\sign" --version ${{ vars.SIGN_TOOL_VERSION || '0.9.1-beta.24469.1' }}
 
       - name: Sign nupkg(s)
         shell: pwsh
         run: |
-          sign code trusted-signing `
+          & "$env:RUNNER_TEMP\sign\sign.exe" code trusted-signing `
             --trusted-signing-endpoint "${{ vars.TRUSTED_SIGNING_ENDPOINT }}" `
             --trusted-signing-account "${{ vars.TRUSTED_SIGNING_ACCOUNT }}" `
             --trusted-signing-certificate-profile "${{ vars.TRUSTED_SIGNING_PROFILE }}" `
